@@ -1,0 +1,4 @@
+A new ``falcon-quickstart`` command was added to generate the skeleton of a new
+Falcon project (WSGI or ASGI), with inline comments pointing out where to plug
+in configuration, logging, a database, etc. See also:
+:ref:`quickstart`.

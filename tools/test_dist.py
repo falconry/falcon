@@ -15,7 +15,9 @@ FALCON_ROOT = pathlib.Path(__file__).resolve().parent.parent
 REQUIREMENTS = FALCON_ROOT / 'requirements' / 'cibwtest'
 TESTS = FALCON_ROOT / 'tests'
 
-EXPECTED_SCRIPTS = set({'falcon-bench', 'falcon-inspect-app', 'falcon-print-routes'})
+EXPECTED_SCRIPTS = set(
+    {'falcon-bench', 'falcon-inspect-app', 'falcon-print-routes', 'falcon-quickstart'}
+)
 EXPECTED_PACKAGES = set({'falcon'})
 
 # NOTE(danielvjs): These are installed explicitly before the package under test, so that

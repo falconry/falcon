@@ -151,3 +151,36 @@ parameters, handling errors, and working with request and response bodies.
 
             $ pip install falcon httpx uvicorn
             $ uvicorn things_advanced_asgi:app
+
+Generating a Project Skeleton
+-----------------------------
+
+Once you are ready to start a project of your own, the ``falcon-quickstart``
+command can generate a minimal skeleton for it:
+
+.. code:: bash
+
+    $ falcon-quickstart myproject
+    Created a new Falcon project in myproject
+    See README.md inside it for how to run and test the app.
+
+The generated project follows a layout similar to the :ref:`tutorial`, and
+contains inline comments pointing out where to plug in your favorite
+libraries for configuration, logging, a database, etc.::
+
+    myproject
+    ├── README.md
+    ├── myproject
+    │   ├── __init__.py
+    │   ├── app.py
+    │   ├── config.py
+    │   └── resources.py
+    └── tests
+        ├── __init__.py
+        └── test_app.py
+
+Pass ``--asgi`` to generate an ASGI application instead, and
+``--directory`` to create the project somewhere else than in the current
+directory.
+
+.. versionadded:: 4.5

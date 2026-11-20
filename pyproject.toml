@@ -62,6 +62,7 @@ test = ["pytest"]
 falcon-bench = "falcon.cmd.bench:main"
 falcon-inspect-app = "falcon.cmd.inspect_app:main"
 falcon-print-routes = "falcon.cmd.inspect_app:route_main"
+falcon-quickstart = "falcon.cmd.quickstart:main"
 
 [project.urls]
 Homepage = "https://falconframework.org"
