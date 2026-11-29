@@ -501,6 +501,16 @@ def parse_host(host: str, default_port: int | None = None) -> tuple[str, int | N
         If the host string does not specify a port, `default_port` is
         used instead.
 
+    Raises:
+        ValueError: The host string specifies a port that does not
+            consist of ASCII digits only.
+
+    .. versionchanged:: 4.5
+        The port is now validated to consist of ASCII digits only,
+        raising a descriptive ``ValueError`` when it is malformed.
+        An empty port (as in ``'example.com:'``) is treated as if no
+        port was specified.
+
     """
 
     # NOTE(kgriff): The value from the Host header may
@@ -514,7 +524,7 @@ def parse_host(host: str, default_port: int | None = None) -> tuple[str, int | N
         # IPv6 address with a port
         pos = host.rfind(']:')
         if pos != -1:
-            return (host[1:pos], int(host[pos + 2 :]))
+            return (host[1:pos], _parse_port(host[pos + 2 :], default_port))
         else:
             return (host[1:-1], default_port)
 
@@ -527,7 +537,34 @@ def parse_host(host: str, default_port: int | None = None) -> tuple[str, int | N
     # only a single colon, so we should have an IPv4 address
     # or a domain name plus a port
     name, _, port = host.partition(':')
-    return (name, int(port))
+    return (name, _parse_port(port, default_port))
+
+
+def _parse_port(port: str, default_port: int | None) -> int | None:
+    """Convert the port part of a host value to an ``int``.
+
+    Args:
+        port: The port substring to convert; may be empty.
+        default_port: Port to return when `port` is empty.
+
+    Returns:
+        The port as an ``int``, or `default_port` when `port` is empty.
+
+    Raises:
+        ValueError: `port` does not consist of ASCII digits only.
+    """
+    # RFC 3986 defines the port subcomponent as *( DIGIT ), where DIGIT
+    #   is an ASCII digit. int() alone would also accept inputs such as
+    #   a leading sign, surrounding whitespace, underscores between
+    #   digits, and non-ASCII digits, so validate explicitly instead of
+    #   relying on int() to reject malformed ports.
+    if not port:
+        return default_port
+    if not port.isascii() or not port.isdigit():
+        raise ValueError(
+            'invalid port {!r}: a port must consist of ASCII digits only'.format(port)
+        )
+    return int(port)
 
 
 def unquote_string(quoted: str) -> str:

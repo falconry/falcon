@@ -1,0 +1,5 @@
+:func:`falcon.uri.parse_host` now validates the port part of a host value:
+a malformed port (one that does not consist of ASCII digits only) raises a
+descriptive ``ValueError`` instead of the generic error raised by ``int()``.
+An empty port, as in ``example.com:``, is now treated as absent and falls
+back to the default port.

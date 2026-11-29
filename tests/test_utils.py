@@ -544,6 +544,53 @@ class TestFalconUtils:
         assert uri.parse_host('falcon.example.com:9876') == ('falcon.example.com', 9876)
         assert uri.parse_host('falcon.example.com:42') == ('falcon.example.com', 42)
 
+        # An IPv6 address without a port falls back to the default port.
+        assert uri.parse_host('[::1]', default_port=443) == ('::1', 443)
+        assert uri.parse_host('[' + ipv6_addr + ']', default_port=80) == (
+            ipv6_addr,
+            80,
+        )
+
+    @pytest.mark.parametrize(
+        'host,expected',
+        [
+            ('example.com:', ('example.com', None)),
+            ('[2001:db8::1]:', ('2001:db8::1', None)),
+        ],
+    )
+    def test_parse_host_empty_port(self, host, expected):
+        assert uri.parse_host(host) == expected
+
+    @pytest.mark.parametrize('default_port', [None, 443])
+    def test_parse_host_empty_port_with_default(self, default_port):
+        assert uri.parse_host('example.com:', default_port=default_port) == (
+            'example.com',
+            default_port,
+        )
+        assert uri.parse_host('[::1]:', default_port=default_port) == (
+            '::1',
+            default_port,
+        )
+
+    @pytest.mark.parametrize(
+        'host',
+        [
+            'example.com:abc',
+            'example.com:80x',
+            'example.com:-80',
+            'example.com:+80',
+            'example.com: 80',
+            'example.com:8_0',
+            # NOTE: int() accepts non-ASCII digits, a port must not.
+            'example.com:٨٠',
+            '[::1]:abc',
+            '[::1]:-1',
+        ],
+    )
+    def test_parse_host_malformed_port(self, host):
+        with pytest.raises(ValueError, match='ASCII digits'):
+            uri.parse_host(host)
+
     @pytest.mark.parametrize(
         'v_in,v_out',
         [
