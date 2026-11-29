@@ -36,7 +36,8 @@ _COOKIE_NAME_RESERVED_CHARS = re.compile(
 
 # NOTE(kgriffs): strictly speaking, the weakness indicator is
 #   case-sensitive, but this wasn't explicit until RFC 7232
-#   so we allow for both. We also require quotes because that's
+#   (now RFC 9110, Section 8.8.3), so we allow for both. We also
+#   require quotes because that's
 #   been standardized since 1999, and it makes the regex simpler
 #   and more performant.
 _ENTITY_TAG_PATTERN = re.compile(r'([Ww]/)?"([^"]*)"')

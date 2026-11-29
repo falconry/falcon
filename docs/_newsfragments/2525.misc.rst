@@ -1,0 +1,4 @@
+Updated references to obsoleted HTTP RFCs throughout the documentation and
+docstrings: RFC 7230--7235 and RFC 7238 now point to RFC 9110, RFC 9111, and
+RFC 9112, RFC 7540 points to RFC 9113, and RFC 7159 points to RFC 8259, with
+section numbers remapped to the corresponding sections of the new documents.
