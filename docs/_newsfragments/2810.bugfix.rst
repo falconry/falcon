@@ -1,0 +1,4 @@
+The WSGI ``BoundedStream`` now raises ``ValueError`` when ``read()``,
+``readline()``, or ``readlines()`` is called with a size smaller than ``-1``;
+previously, such a size was passed through to the underlying stream, where a
+negative size could read past the declared ``Content-Length``.

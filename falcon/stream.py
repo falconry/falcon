@@ -76,7 +76,19 @@ class BoundedStream(io.IOBase):
         Returns:
             bytes: Data read from the stream, as returned by `target`.
 
+        Raises:
+            ValueError: The `size` was smaller than -1. Unlike ``None`` and
+                ``-1``, other negative sizes have no defined meaning for a
+                bounded stream; passing one to the wrapped stream could
+                read past the declared content length.
+
         """
+
+        if size is not None and size < -1:
+            raise ValueError(
+                'The size argument must be None, -1, or a non-negative '
+                f'integer; got {size!r}.'
+            )
 
         # NOTE(kgriffs): Default to reading all remaining bytes if the
         # size is not specified or is out of bounds. This behaves
