@@ -606,9 +606,9 @@ class Request:
             return first_num, last_num
 
         except ValueError:
-            href = 'https://tools.ietf.org/html/rfc7233'
+            href = 'https://tools.ietf.org/html/rfc9110'
             href_text = 'HTTP/1.1 Range Requests'
-            msg = 'It must be a range formatted according to RFC 7233.'
+            msg = 'It must be a range formatted according to RFC 9110.'
             raise errors.HTTPInvalidHeader(msg, 'Range', href=href, href_text=href_text)
 
     @property
