@@ -43,6 +43,9 @@ in `falconry/dev <https://gitter.im/falconry/dev>`_ or by
 `submitting an issue <https://github.com/falconry/falcon/issues>`_. We
 need your help to make Falcon awesome!
 
+If you believe you have found a security vulnerability, please do not open a
+public issue; follow our :ref:`security policy <security>` instead.
+
 Pay it Forward
 --------------
 We'd like to invite you to help other community members with their

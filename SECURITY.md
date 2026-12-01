@@ -1,7 +1,7 @@
 # Security Policy
 
 This policy covers the Falcon web framework
-(https://github.com/falconry/falcon,
+([falconry/falcon](https://github.com/falconry/falcon) on GitHub,
 [`falcon`](https://pypi.org/project/falcon/) on PyPI).
 
 ## Supported Versions
