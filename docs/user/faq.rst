@@ -1495,5 +1495,12 @@ traceback, the easiest way to get started is configuring the root logger via
 By adding the above logging configuration, you should now see tracebacks logged
 to :any:`stderr <sys.stderr>` when accessing ``/things``.
 
+Alternatively, you can pass your own logger to the app, i.e.,
+``falcon.asgi.App(logger=logging.getLogger('myapp'))``, and have the framework
+report errors there instead of the ``falcon`` logger.
+The same argument is also available on :class:`falcon.App`, where it takes the
+place of the ``wsgi.errors`` stream
+(see also: :attr:`~falcon.RequestOptions.log_to_wsgi_errors`).
+
 For additional details on this topic,
 please refer to the ASGI tutorial: :ref:`debugging_asgi_applications`.

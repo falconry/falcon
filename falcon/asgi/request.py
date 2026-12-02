@@ -912,23 +912,28 @@ class Request(request.Request):
             'The env property is not available in ASGI. Use req.scope instead.'
         )
 
-    def log_error(self, message: str) -> NoReturn:
-        """Write a message to the server's log.
+    def log_error(self, message: str) -> None:
+        """Write a message to the configured logger.
 
         Warning:
             Although this method is inherited from the WSGI Request class, it is
-            not supported for ASGI apps. Please use the standard library logging
+            only supported for ASGI apps when :attr:`~.RequestOptions.logger`
+            is set. Otherwise, please use the standard library logging
             framework instead.
         """
 
-        # NOTE(kgriffs): Normally the Pythonic thing to do would be to simply
-        #   set this method to None so that it can't even be called, but we
-        #   raise an error here to help people who are porting from WSGI.
-        raise NotImplementedError(
-            "ASGI does not support writing to the server's log. "
-            'Please use the standard library logging framework '
-            'instead.'
-        )
+        logger = self.options.logger
+        if logger is None:
+            # NOTE(kgriffs): Normally the Pythonic thing to do would be to simply
+            #   set this method to None so that it can't even be called, but we
+            #   raise an error here to help people who are porting from WSGI.
+            raise NotImplementedError(
+                "ASGI does not support writing to the server's log. "
+                'Please use the standard library logging framework '
+                'instead.'
+            )
+
+        logger.error('[FALCON] %s %s => %s', self.method, self.relative_uri, message)
 
     # ------------------------------------------------------------------------
     # Private Helpers
