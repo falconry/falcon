@@ -1,5 +1,6 @@
 import textwrap
 from types import MethodType
+import warnings
 
 import pytest
 
@@ -264,6 +265,61 @@ def test_user_regression_special_chars(uri_template, path, expected_params):
     resource, __, params, __ = route
     assert resource.resource_id == 1
     assert params == expected_params
+
+
+@pytest.mark.parametrize(
+    'uri_template,path',
+    [
+        ("/rock'n'roll", "/rock'n'roll"),
+        ('/say"hi"', '/say"hi"'),
+        (r'/a\tb', r'/a\tb'),
+        (r'/back\slash', r'/back\slash'),
+        (r"/it's\here/now", r"/it's\here/now"),
+    ],
+)
+def test_literal_segment_quotes_and_backslashes(uri_template, path):
+    router = DefaultRouter()
+    router.add_route(uri_template, ResourceWithId(1))
+
+    with warnings.catch_warnings():
+        # NOTE(livianessvein): Invalid escape sequences in the generated
+        #   source would otherwise only surface as a SyntaxWarning.
+        warnings.simplefilter('error')
+        route = router.find(path)
+
+    assert route is not None
+    resource, __, params, __ = route
+    assert resource.resource_id == 1
+    assert params == {}
+
+
+@pytest.mark.parametrize(
+    'uri_template,path,expected_params',
+    [
+        ("/items/'{x}'", "/items/'42'", {'x': '42'}),
+        (r'/items/a\d{x}', r'/items/a\d42', {'x': '42'}),
+        (r'/items/{x}\{y}', r'/items/1\2', {'x': '1', 'y': '2'}),
+    ],
+)
+def test_complex_segment_quotes_and_backslashes(uri_template, path, expected_params):
+    router = DefaultRouter()
+    router.add_route(uri_template, ResourceWithId(1))
+
+    route = router.find(path)
+    assert route is not None
+    resource, __, params, __ = route
+    assert resource.resource_id == 1
+    assert params == expected_params
+
+
+def test_literal_segment_backslash_is_not_an_escape():
+    router = DefaultRouter()
+    router.add_route(r'/a\tb', ResourceWithId(1))
+
+    assert router.find(r'/a\tb') is not None
+    # NOTE(livianessvein): '\t' in the template is a backslash followed by
+    #   't', so it must not match an actual tab character.
+    assert router.find('/a\tb') is None
 
 
 # =====================================================================
