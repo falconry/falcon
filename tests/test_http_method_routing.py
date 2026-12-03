@@ -272,12 +272,14 @@ async def test_allowed_methods_preserve_websocket():
         async def on_websocket(self, req, ws):
             await ws.accept()
             await ws.send_text('connected')
+            await ws.receive_text()
 
     app = falcon.asgi.App()
     app.add_route('/ws', Resource(), allowed_methods=[])
     async with testing.ASGIConductor(app) as conductor:
         async with conductor.simulate_ws('/ws') as ws:
             assert await ws.receive_text() == 'connected'
+            await ws.send_text('received')
 
 
 class FaultyDecoratedResource:
