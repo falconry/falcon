@@ -1,0 +1,6 @@
+The :class:`falcon.App` and :class:`falcon.asgi.App` initializers now accept a
+`logger` argument. When set, errors reported by the framework and
+:meth:`req.log_error() <falcon.Request.log_error>` go to that logger instead of
+the ``wsgi.errors`` stream (WSGI) or the ``falcon`` logger (ASGI). WSGI apps can
+keep writing to ``wsgi.errors`` in tandem by enabling
+:attr:`~falcon.RequestOptions.log_to_wsgi_errors`.
