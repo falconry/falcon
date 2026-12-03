@@ -216,6 +216,61 @@ class HTTPError(Exception):
         # NOTE: the json handler requires the sync serialize interface
         return handler.serialize(obj, MEDIA_JSON)
 
+    def to_problem_dict(
+        self, obj_type: type[MutableMapping[str, str | int | None | Link]] = dict
+    ) -> MutableMapping[str, str | int | None | Link]:
+        """Return the error as an :rfc:`9457` problem details object.
+
+        The ``description`` of the error is rendered as the ``detail`` member,
+        while ``code`` and ``link``, if set, are included as extension members.
+
+        Subclasses may override this method to set a specific ``type``, or to
+        add further members.
+
+        Args:
+            obj_type: A dict-like type that will be used to store the
+                error information (default ``dict``).
+
+        Returns:
+            dict: A dictionary populated with the members of the problem
+            details object.
+
+        .. versionadded:: 4.5
+        """
+
+        status_code = self.status_code
+        title = self.title
+
+        # NOTE(DrEricastor): For the "about:blank" type, RFC 9457 recommends
+        #   that the title be the reason phrase, without the status code.
+        status_line = misc.code_to_http_status(status_code)
+        if title in (self.status, status_line):
+            title = status_line.partition(' ')[2]
+
+        obj = obj_type()
+        obj['type'] = 'about:blank'
+        obj['title'] = title
+        obj['status'] = status_code
+
+        if self.description is not None:
+            obj['detail'] = self.description
+
+        if self.code is not None:
+            obj['code'] = self.code
+
+        if self.link is not None:
+            obj['link'] = self.link
+
+        return obj
+
+    def _to_problem_json(self, handler: BaseHandler | None = None) -> bytes:
+        """Return a JSON problem details document for the error."""
+
+        if handler is None:
+            handler = _DEFAULT_JSON_HANDLER
+        # NOTE(DrEricastor): The JSON handler requires the sync serialize interface.
+        return handler.serialize(self.to_problem_dict(), MEDIA_JSON)
+
     def _to_xml(self) -> bytes:
         """Return an XML-encoded representation of the error."""
 

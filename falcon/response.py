@@ -1437,6 +1437,22 @@ class ResponseOptions:
 
     Defaults to ``mimetypes.types_map`` after calling ``mimetypes.init()``.
     """
+    problem_error_serialization: bool
+    """Set to ``True`` to let the :ref:`default error serializer <errors>` render
+    errors as :rfc:`9457` problem details (default ``False``).
+
+    Problem details are only used when the client prefers
+    ``application/problem+json`` (via the ``Accept`` request header) over the other
+    available media types. All other requests are not affected.
+
+    This support is experimental, and currently only covers the JSON format.
+
+    Note:
+        This option has no effect when a custom error serializer, set using
+        :meth:`~falcon.App.set_error_serializer`, is in use.
+
+    .. versionadded:: 4.5
+    """
     xml_error_serialization: bool
     """Set to ``False`` to disable automatic inclusion of the XML handler
     in the :ref:`default error serializer <errors>` (default ``True``).
@@ -1462,6 +1478,7 @@ class ResponseOptions:
         'default_media_type',
         'media_handlers',
         'static_media_types',
+        'problem_error_serialization',
         'xml_error_serialization',
     )
 
@@ -1469,6 +1486,7 @@ class ResponseOptions:
         self.secure_cookies_by_default = True
         self.default_media_type = DEFAULT_MEDIA_TYPE
         self.media_handlers = Handlers()
+        self.problem_error_serialization = False
         self.xml_error_serialization = True
 
         if not mimetypes.inited:

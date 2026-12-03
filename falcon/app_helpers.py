@@ -281,6 +281,9 @@ def prepare_middleware_ws(
     return tuple(request_mw), tuple(resource_mw)
 
 
+_MEDIA_PROBLEM_JSON = 'application/problem+json'
+
+
 def default_serialize_error(req: Request, resp: Response, exception: HTTPError) -> None:
     """Serialize the given instance of HTTPError.
 
@@ -291,6 +294,10 @@ def default_serialize_error(req: Request, resp: Response, exception: HTTPError) 
     Currently, JSON and XML are the only supported media types. If the
     client accepts both JSON and XML with equal weight, JSON will be
     chosen.
+
+    When :attr:`~falcon.ResponseOptions.problem_error_serialization` is enabled,
+    and the client prefers ``application/problem+json``, the error is rendered
+    as :rfc:`9457` problem details instead.
 
     Other media types can be supported by using a custom error serializer.
 
@@ -312,6 +319,10 @@ def default_serialize_error(req: Request, resp: Response, exception: HTTPError) 
         if options.xml_error_serialization
         else [MEDIA_JSON]
     )
+    if options.problem_error_serialization:
+        # NOTE(DrEricastor): Listed after JSON, so that it is only selected
+        #   when the client explicitly prefers it.
+        predefined.append(_MEDIA_PROBLEM_JSON)
     media_handlers = [mt for mt in options.media_handlers if mt not in predefined]
     # NOTE(caselit,vytas): Add the registered handlers after the predefined
     #   ones. This ensures that in the case of an equal match, the first one
@@ -341,7 +352,13 @@ def default_serialize_error(req: Request, resp: Response, exception: HTTPError) 
             #   an XML media handler, if any, to be used.
             preferred = MEDIA_XML
 
-    if preferred is not None:
+    if preferred == _MEDIA_PROBLEM_JSON and options.problem_error_serialization:
+        handler, _, _ = options.media_handlers._resolve(
+            MEDIA_JSON, MEDIA_JSON, raise_not_found=False
+        )
+        resp.data = exception._to_problem_json(handler)
+        resp.content_type = preferred
+    elif preferred is not None:
         handler, _, _ = options.media_handlers._resolve(
             preferred, MEDIA_JSON, raise_not_found=False
         )

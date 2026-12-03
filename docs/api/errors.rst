@@ -23,6 +23,23 @@ overriding the default serializer via
     "+xml" suffix, the default serializer will convert the error to JSON
     or XML, respectively.
 
+Falcon also has experimental support for rendering errors as :rfc:`9457` problem
+details in JSON. Since it changes the shape of the response body, it must be
+enabled explicitly::
+
+    app.resp_options.problem_error_serialization = True
+
+Problem details are then used when the client prefers
+``application/problem+json``. Override :meth:`~.HTTPError.to_problem_dict` in
+order to set a specific ``type``, or to add extension members::
+
+    class OutOfCredit(falcon.HTTPForbidden):
+        def to_problem_dict(self, obj_type=dict):
+            result = super().to_problem_dict(obj_type)
+            result['type'] = 'https://example.com/probs/out-of-credit'
+            result['balance'] = 30
+            return result
+
 To customize what data is passed to the serializer, subclass
 :class:`~.HTTPError` or any of its child classes, and override the
 :meth:`~.HTTPError.to_dict` method. To also support XML, override the

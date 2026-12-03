@@ -1,0 +1,6 @@
+Experimental support for :rfc:`9457` problem details was added to the default
+error serializer. When the new
+:attr:`~falcon.ResponseOptions.problem_error_serialization` response option is
+enabled, errors are rendered as ``application/problem+json`` for clients that
+prefer that media type. The members can be customized by overriding the new
+:meth:`~falcon.HTTPError.to_problem_dict` method.
