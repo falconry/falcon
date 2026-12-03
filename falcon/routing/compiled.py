@@ -321,6 +321,54 @@ class CompiledRouter:
         else:
             self._find = self._compile_and_find
 
+    def remove_route(self, uri_template: str) -> None:
+        """Remove a route that was previously added with :meth:`add_route`.
+
+        The route is looked up by its URI template, which must be spelled
+        exactly as it was passed to :meth:`add_route` (including field names
+        and converters). Routes nested under the removed route keep working.
+
+        .. versionadded:: 4.5
+
+        Args:
+            uri_template (str): The URI template of the route to remove.
+
+        Raises:
+            ValueError: No route was added with this URI template.
+        """
+
+        path = uri_template.lstrip('/').split('/')
+
+        # NOTE(DrEricastor): Remember the chain of (siblings, node) pairs that
+        #   leads to the route, so that empty branches can be pruned afterwards.
+        trail: list[tuple[list[CompiledRouterNode], CompiledRouterNode]] = []
+        nodes = self._roots
+        for segment in path:
+            node = next((n for n in nodes if n.matches(segment)), None)
+            if node is None:
+                break
+
+            trail.append((nodes, node))
+            nodes = node.children
+
+        # NOTE(DrEricastor): A node without a resource only exists to lead to the routes
+        #   nested below it; it is not a route itself.
+        if len(trail) != len(path) or trail[-1][1].resource is None:
+            raise ValueError(f'No route was added with the template {uri_template!r}')
+
+        node = trail[-1][1]
+        node.method_map = None
+        node.resource = None
+        node.uri_template = None
+
+        for siblings, node in reversed(trail):
+            if node.resource is not None or node.children:
+                break
+            siblings.remove(node)
+
+        # NOTE(DrEricastor): Same as in add_route(), recompile on the next find.
+        self._find = self._compile_and_find
+
     # NOTE(caselit): keep Request as string otherwise sphinx complains that it resolves
     # to multiple classes, since the symbol is imported only for type check.
     def find(

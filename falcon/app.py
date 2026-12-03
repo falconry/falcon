@@ -740,6 +740,48 @@ class App(Generic[_ReqT, _RespT]):
 
         self._router.add_route(uri_template, resource, **kwargs)
 
+    def remove_route(self, uri_template: str) -> None:
+        """Remove a route that was previously added with :meth:`~.add_route`.
+
+        .. versionadded:: 4.5
+
+        Args:
+            uri_template (str): The URI template of the route to remove. It
+                must be spelled exactly as it was passed to
+                :meth:`~.add_route`.
+
+        Raises:
+            TypeError: ``uri_template`` is not a string.
+            ValueError: ``uri_template`` does not start with '/' or contains
+                '//', or no route was added with this URI template.
+            NotImplementedError: The configured router does not implement
+                ``remove_route()``.
+
+        Note:
+            This method delegates to the configured router's
+            ``remove_route()`` method, which the default router implements
+            (see :meth:`.CompiledRouter.remove_route`). Sinks and static
+            routes are not affected.
+        """
+
+        if not isinstance(uri_template, str):
+            raise TypeError('uri_template is not a string')
+
+        if not uri_template.startswith('/'):
+            raise ValueError("uri_template must start with '/'")
+
+        if '//' in uri_template:
+            raise ValueError("uri_template may not contain '//'")
+
+        try:
+            remove_route = self._router.remove_route
+        except AttributeError:
+            raise NotImplementedError(
+                f'{type(self._router).__name__} does not implement remove_route()'
+            ) from None
+
+        remove_route(uri_template)
+
     def add_static_route(
         self,
         prefix: str,
