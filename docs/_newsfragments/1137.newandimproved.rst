@@ -1,0 +1,6 @@
+A new :meth:`~falcon.App.remove_route` method was added to remove a route that
+was previously added with :meth:`~falcon.App.add_route`. The default router
+implements it via :meth:`falcon.routing.CompiledRouter.remove_route`; routes
+nested under the removed route keep working, and :class:`ValueError` is raised
+if no such route exists. Custom routers may implement the same method to
+support it.
