@@ -168,7 +168,7 @@ app.add_error_handler(StorageError, StorageError.handle)
 sink = SinkAdapter()
 app.add_sink(sink, r'/search/(?P<engine>ddg|y)\Z')
 
-# Useful for debugging problems in your API; works with pdb.set_trace(). You
+# Useful for debugging problems in your App; works with pdb.set_trace(). You
 # can also use Gunicorn to host your app. Gunicorn can be configured to
 # auto-restart workers when it detects a code change, and it also works
 # with pdb.
