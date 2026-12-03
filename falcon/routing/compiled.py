@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from collections import UserDict
+from collections.abc import Mapping
 from inspect import iscoroutinefunction
 import keyword
 import re
@@ -34,6 +35,7 @@ from falcon._typing import MethodDict
 from falcon.routing import converters
 from falcon.routing.util import map_http_methods
 from falcon.routing.util import set_default_responders
+from falcon.util import uri as uri_util
 from falcon.util.misc import is_python_func
 from falcon.util.sync import _should_wrap_non_coroutines
 from falcon.util.sync import wrap_sync_to_async
@@ -238,6 +240,7 @@ class CompiledRouter:
             raise UnacceptableRouteError('URI templates may not include whitespace.')
 
         path = uri_template.lstrip('/').split('/')
+        route_suffix: str | None = kwargs.get('suffix') or None
 
         used_names: set[str] = set()
         for segment in path:
@@ -266,6 +269,7 @@ class CompiledRouter:
                         node.method_map = method_map
                         node.resource = resource
                         node.uri_template = uri_template
+                        node.suffix = route_suffix
                     else:
                         cpc = find_cmp_converter(node)
                         if cpc:
@@ -302,6 +306,7 @@ class CompiledRouter:
                 new_node.method_map = method_map
                 new_node.resource = resource
                 new_node.uri_template = uri_template
+                new_node.suffix = route_suffix
             else:
                 cpc = find_cmp_converter(new_node)
                 if cpc:
@@ -320,6 +325,126 @@ class CompiledRouter:
             self._find = self._compile()
         else:
             self._find = self._compile_and_find
+
+    def get_uri_template(self, resource: object, suffix: str | None = None) -> str:
+        """Return the URI template that a resource was added with.
+
+        Args:
+            resource (object): The resource instance that was passed to
+                :meth:`add_route`.
+
+        Keyword Args:
+            suffix (str): The responder name suffix that was passed to
+                :meth:`add_route`, if any (default ``None``).
+
+        Returns:
+            str: The URI template of the route.
+
+        Raises:
+            ValueError: No route, or more than one route, was added for this
+                resource and suffix.
+
+        .. versionadded:: 4.5
+        """
+
+        suffix = suffix or None
+        templates: list[str] = []
+        pending = list(self._roots)
+        while pending:
+            node = pending.pop()
+            pending.extend(node.children)
+            if (
+                node.uri_template is not None
+                and node.resource is resource
+                and node.suffix == suffix
+            ):
+                templates.append(node.uri_template)
+
+        if not templates:
+            raise ValueError(f'No route was added for {resource!r} (suffix={suffix!r})')
+
+        if len(templates) > 1:
+            raise ValueError(
+                f'{resource!r} (suffix={suffix!r}) was added with more than one URI '
+                f'template: {", ".join(sorted(templates))}'
+            )
+
+        return templates[0]
+
+    def url_for(
+        self,
+        resource: object,
+        params: Mapping[str, object] | None = None,
+        *,
+        suffix: str | None = None,
+    ) -> str:
+        """Build the path of the route that a resource was added with.
+
+        Every field of the URI template is replaced with the percent-encoded
+        string representation of the corresponding value in ``params``.
+        Slashes are only preserved in the values of fields whose converter
+        consumes multiple path segments, such as ``path``.
+
+        Note:
+            Values are converted using ``str()``, and are not validated against
+            the field converters. Pass an already formatted string when a
+            converter expects a specific format.
+
+        Args:
+            resource (object): The resource instance that was passed to
+                :meth:`add_route`.
+            params (Mapping): A value for each field of the URI template
+                (default ``None``).
+
+        Keyword Args:
+            suffix (str): The responder name suffix that was passed to
+                :meth:`add_route`, if any (default ``None``).
+
+        Returns:
+            str: The path of the route.
+
+        Raises:
+            ValueError: The route cannot be determined (see also:
+                :meth:`get_uri_template`), or ``params`` do not match the
+                fields of the URI template, or a value is empty.
+
+        .. versionadded:: 4.5
+        """
+
+        template = self.get_uri_template(resource, suffix)
+        values = dict(params or {})
+        fields = list(_FIELD_PATTERN.finditer(template))
+        names = {field.group('fname') for field in fields}
+
+        if names - values.keys():
+            missing = ', '.join(sorted(names - values.keys()))
+            raise ValueError(f'Values are missing for the fields: {missing}')
+
+        if values.keys() - names:
+            unknown = ', '.join(sorted(values.keys() - names))
+            raise ValueError(f'Values were passed for unknown fields: {unknown}')
+
+        parts: list[str] = []
+        end = 0
+        for field in fields:
+            name, cname = field.group('fname', 'cname')
+            value = str(values[name])
+            if not value:
+                raise ValueError(f'The value of the field {name!r} is empty')
+
+            if cname and converters._consumes_multiple_segments(
+                self._converter_map[cname]
+            ):
+                value = '/'.join(map(uri_util.encode_value, value.split('/')))
+            else:
+                value = uri_util.encode_value(value)
+
+            parts.append(uri_util.encode(template[end : field.start()]))
+            parts.append(value)
+            end = field.end()
+
+        parts.append(uri_util.encode(template[end:]))
+        return ''.join(parts)
 
     # NOTE(caselit): keep Request as string otherwise sphinx complains that it resolves
     # to multiple classes, since the symbol is imported only for type check.
@@ -765,6 +890,7 @@ class CompiledRouterNode:
         self.method_map = method_map
         self.resource = resource
         self.uri_template = uri_template
+        self.suffix: str | None = None
 
         self.is_var = False
         self.is_complex = False

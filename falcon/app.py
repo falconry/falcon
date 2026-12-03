@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from collections.abc import Mapping
 from functools import wraps
 from inspect import iscoroutinefunction
 import pathlib
@@ -68,6 +69,7 @@ import falcon.status_codes as status
 from falcon.typing import ReadableIO
 from falcon.util import deprecation
 from falcon.util import misc
+from falcon.util import uri
 from falcon.util.misc import code_to_http_status
 
 __all__ = ('App',)
@@ -739,6 +741,66 @@ class App(Generic[_ReqT, _RespT]):
             raise ValueError("uri_template may not contain '//'")
 
         self._router.add_route(uri_template, resource, **kwargs)
+
+    def url_for(
+        self,
+        resource: object,
+        params: Mapping[str, object] | None = None,
+        *,
+        suffix: str | None = None,
+        root_path: str = '',
+    ) -> str:
+        """Build the path of the route that a resource was added with.
+
+        For instance, this may be used to set the ``Location`` header, or to
+        include links in a response::
+
+            app.add_route('/things/{thing_id}', thing)
+
+            # '/things/42'
+            app.url_for(thing, {'thing_id': 42})
+
+        When the application is mounted under a prefix, pass it as
+        ``root_path`` (for instance, :attr:`req.root_path <.Request.root_path>`).
+
+        .. versionadded:: 4.5
+
+        Args:
+            resource (object): The resource instance that was passed to
+                :meth:`~.add_route`.
+            params (Mapping): A value for each field of the URI template
+                (default ``None``).
+
+        Keyword Args:
+            suffix (str): The responder name suffix that was passed to
+                :meth:`~.add_route`, if any (default ``None``).
+            root_path (str): A prefix to prepend to the path (default ``''``).
+
+        Returns:
+            str: The percent-encoded path.
+
+        Raises:
+            ValueError: The route cannot be determined, or ``params`` do not
+                match the fields of its URI template.
+            NotImplementedError: The configured router does not implement
+                ``url_for()``.
+
+        Note:
+            This method delegates to the configured router's ``url_for()``
+            method, which the default router implements
+            (see :meth:`.CompiledRouter.url_for`). Sinks and static routes are
+            not supported.
+        """
+
+        try:
+            url_for = self._router.url_for
+        except AttributeError:
+            raise NotImplementedError(
+                f'{type(self._router).__name__} does not implement url_for()'
+            ) from None
+
+        path: str = url_for(resource, params, suffix=suffix)
+        return uri.encode(root_path.rstrip('/')) + path
 
     def add_static_route(
         self,

@@ -1,0 +1,5 @@
+A new :meth:`~falcon.App.url_for` method was added to build the path of a route
+from the resource that it was added with. The default router implements it via
+:meth:`falcon.routing.CompiledRouter.url_for`, and also gained
+:meth:`~falcon.routing.CompiledRouter.get_uri_template`. Custom routers may
+implement ``url_for()`` to support it.

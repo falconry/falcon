@@ -407,6 +407,28 @@ A custom router is any class that implements the following interface:
 
             """
 
+Custom routers may also implement a
+``url_for(resource, params=None, *, suffix=None)`` method in order to support
+:meth:`falcon.App.url_for`. This method is optional; if the router does not
+implement it, calling :meth:`falcon.App.url_for` raises
+:class:`NotImplementedError`.
+
+Building URLs
+-------------
+
+The :meth:`falcon.App.url_for` method builds the path of a route from the
+resource instance (and suffix, if any) that it was added with:
+
+.. code:: python
+
+    class ThingResource:
+        def on_get(self, req, resp, thing_id):
+            resp.media = {'self': app.url_for(self, {'thing_id': thing_id},
+                                              root_path=req.root_path)}
+
+    app = falcon.App()
+    app.add_route('/things/{thing_id:int}', ThingResource())
+
 Suffixed Responders
 -------------------
 
