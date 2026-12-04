@@ -400,8 +400,13 @@ class BoundedStream:
                     #   expecting. This *should* never happen, but better
                     #   safe than sorry.
                     chunks.append(next_chunk[: self._bytes_remaining])
-                    self._bytes_remaining = 0
+                    # NOTE: Count the truncated bytes before zeroing
+                    #   _bytes_remaining (cf. _iter_content); adding
+                    #   afterwards would add 0, undercount
+                    #   num_bytes_available, and let read() hand back
+                    #   more bytes than the requested size.
                     num_bytes_available += self._bytes_remaining
+                    self._bytes_remaining = 0
 
             # NOTE(kgriffs): This also handles the case of receiving
             #   the event: {'type': 'http.disconnect'}

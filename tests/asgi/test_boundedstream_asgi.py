@@ -322,6 +322,54 @@ async def test_exhaust():
     assert stream.eof
 
 
+def test_read_never_returns_more_than_requested_size():
+    # NOTE: When the next event carries more bytes than the remaining
+    #   content length, read() truncates the chunk to what is left.
+    #   The truncated bytes must count towards the requested size,
+    #   otherwise read() hands back the whole buffer, i.e. more bytes
+    #   than the caller asked for (cf. _iter_content, which counts
+    #   them before zeroing _bytes_remaining).
+
+    async def t():
+        events = [
+            {'type': 'http.request', 'body': b'cdefghijkl', 'more_body': False},
+        ]
+
+        async def receive():
+            return events.pop(0)
+
+        def stream():
+            return asgi.BoundedStream(
+                receive,
+                first_event={
+                    'type': 'http.request',
+                    'body': b'ab',
+                    'more_body': True,
+                },
+                content_length=6,
+            )
+
+        s = stream()
+        assert s.tell() == 0
+        assert await s.read(5) == b'abcde'
+        assert s.tell() == 5
+        assert await s.read() == b'f'
+        assert s.tell() == 6
+        assert s.eof
+
+        events.append(
+            {'type': 'http.request', 'body': b'cdefghijkl', 'more_body': False}
+        )
+        s = stream()
+        assert await s.read(4) == b'abcd'
+        assert s.tell() == 4
+        assert await s.read() == b'ef'
+        assert s.tell() == 6
+        assert s.eof
+
+    falcon.async_to_sync(t)
+
+
 def test_iteration_already_started():
     body = testing.rand_string(1, 2048).encode()
     s = _stream(body)
