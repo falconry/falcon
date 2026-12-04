@@ -1,0 +1,4 @@
+:class:`falcon.BoundedStream` no longer reads past the declared content
+length when ``read()``, ``readline()`` or ``readlines()`` is called with a
+size below ``-1``. Such sizes now raise ``ValueError`` instead of being
+passed to the wrapped stream.

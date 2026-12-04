@@ -27,3 +27,32 @@ def test_exhausted():
     assert bs.eof
     with pytest.warns(DeprecatedWarning, match='Use `eof` instead'):
         assert bs.is_exhausted
+
+
+def test_read_size_below_minus_one():
+    stream = BoundedStream(io.BytesIO(b'bodyNEXT_REQUEST'), 4)
+
+    for size in (-2, -100):
+        with pytest.raises(ValueError):
+            stream.read(size)
+
+    assert stream.read() == b'body'
+    assert stream.eof
+
+
+def test_readline_size_below_minus_one():
+    stream = BoundedStream(io.BytesIO(b'body\nNEXT'), 4)
+
+    with pytest.raises(ValueError):
+        stream.readline(-2)
+
+    assert stream.readline() == b'body'
+
+
+def test_readlines_size_below_minus_one():
+    stream = BoundedStream(io.BytesIO(b'body\nNEXT'), 4)
+
+    with pytest.raises(ValueError):
+        stream.readlines(-2)
+
+    assert stream.readlines() == [b'body\n']
