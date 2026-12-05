@@ -62,6 +62,8 @@ the :ref:`stable_release_current`. Reported security vulnerabilities are
 evaluated on a case by case basis, with the Common Vulnerability Scoring System
 (CVSS) score reaching at least "Medium" (4.0+) as a starting point.
 
+See our :ref:`security policy <security>` for how to report a vulnerability.
+
 .. _stable_release_eol:
 
 .. rubric:: EOL
