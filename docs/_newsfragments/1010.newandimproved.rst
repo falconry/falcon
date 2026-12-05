@@ -1,0 +1,4 @@
+The testing client now accepts ``form`` and ``files`` keyword arguments for
+simulating ``multipart/form-data`` requests. ``form`` is a mapping of field
+names to string values, while ``files`` accepts file tuples in the same style
+as the ``requests`` library. Both WSGI and ASGI applications are supported.

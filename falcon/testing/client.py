@@ -41,6 +41,7 @@ from typing import (
     TYPE_CHECKING,
     TypeVar,
 )
+import uuid
 import warnings
 import wsgiref.validate
 
@@ -54,6 +55,7 @@ from falcon.asgi_spec import ScopeType
 from falcon.constants import COMBINED_METHODS
 from falcon.constants import MEDIA_JSON
 from falcon.constants import MEDIA_MSGPACK
+from falcon.constants import MEDIA_MULTIPART
 from falcon.errors import CompatibilityError
 from falcon.media import MessagePackHandler
 from falcon.testing import helpers
@@ -493,6 +495,8 @@ def simulate_request(
     asgi_chunk_size: int = 4096,
     asgi_disconnect_ttl: int = 300,
     msgpack: Any | None = None,
+    form: Mapping[str, str] | None = None,
+    files: (Mapping[str, _FileItem] | Sequence[tuple[str, _FileItem]] | None) = None,
 ) -> Result:
     """Simulate a request to a WSGI or ASGI application.
 
@@ -607,6 +611,25 @@ def simulate_request(
             specified by either the `content_type` or `headers`
             arguments. If both `msgpack` and `json` are specified,
             `msgpack` takes precedence.
+        form (dict): A mapping of form field names to string values to
+            encode as ``multipart/form-data`` (default: ``None``). May be
+            combined with `files` to send both regular fields and file
+            uploads in a single request. If specified, may not be used
+            together with `body`, `json`, or `msgpack`.
+        files: File fields to encode as ``multipart/form-data`` (default:
+            ``None``). Accepts a ``dict`` mapping field names to file
+            items, or a list of ``(name, item)`` tuples (allowing
+            duplicate names). Each file item may be:
+
+            * ``bytes`` -- raw data with no filename.
+            * ``(filename, data)`` -- a 2-tuple of filename string and
+              ``bytes`` data.
+            * ``(filename, data, content_type)`` -- a 3-tuple that also
+              specifies the media type.
+
+            When specified, the Content-Type header is set to
+            ``multipart/form-data`` with an auto-generated boundary.
+            May not be used together with `body`, `json`, or `msgpack`.
 
     Returns:
         :class:`~.Result`: The result of the request
@@ -636,6 +659,8 @@ def simulate_request(
             asgi_disconnect_ttl=asgi_disconnect_ttl,
             cookies=cookies,
             msgpack=msgpack,
+            form=form,
+            files=files,
         )
 
     path, query_string, headers, body, extras = _prepare_sim_args(
@@ -649,6 +674,8 @@ def simulate_request(
         json,
         extras,
         msgpack,
+        form=form,
+        files=files,
     )
 
     env = helpers.create_environ(
@@ -715,6 +742,8 @@ async def _simulate_request_asgi(
     _one_shot: Literal[False] = ...,
     _stream_result: Literal[True] = ...,
     msgpack: Any | None = ...,
+    form: Mapping[str, str] | None = ...,
+    files: (Mapping[str, _FileItem] | Sequence[tuple[str, _FileItem]] | None) = ...,
 ) -> StreamedResult: ...
 
 
@@ -743,6 +772,8 @@ async def _simulate_request_asgi(
     _one_shot: Literal[True] = ...,
     _stream_result: bool = ...,
     msgpack: Any | None = ...,
+    form: Mapping[str, str] | None = ...,
+    files: (Mapping[str, _FileItem] | Sequence[tuple[str, _FileItem]] | None) = ...,
 ) -> Result: ...
 
 
@@ -779,6 +810,8 @@ async def _simulate_request_asgi(
     _one_shot: bool = True,
     _stream_result: bool = False,
     msgpack: Any | None = None,
+    form: Mapping[str, str] | None = None,
+    files: (Mapping[str, _FileItem] | Sequence[tuple[str, _FileItem]] | None) = None,
 ) -> Result | StreamedResult:
     """Simulate a request to an ASGI application.
 
@@ -891,6 +924,8 @@ async def _simulate_request_asgi(
         json,
         extras,
         msgpack,
+        form=form,
+        files=files,
     )
 
     # ---------------------------------------------------------------------
@@ -2314,6 +2349,89 @@ class _AsyncContextManager:
         self._obj = None
 
 
+_FileItem = bytes | tuple[str, bytes] | tuple[str, bytes, str]
+
+
+def _encode_multipart_formdata(
+    form: Mapping[str, str] | None,
+    files: Mapping[str, _FileItem] | Sequence[tuple[str, _FileItem]] | None,
+) -> tuple[bytes, str]:
+    """Build a ``multipart/form-data`` encoded body.
+
+    Args:
+        form: A mapping of field names to string values for regular form
+            fields.
+        files: File fields, either as a mapping of field names to file
+            items, or as a sequence of ``(name, item)`` tuples (which
+            allows duplicate field names). Each file item may be:
+
+            * ``bytes`` -- raw file data (no filename, default content
+              type ``application/octet-stream``).
+            * ``(filename, data)`` -- a 2-tuple of filename and ``bytes``
+              data (content type defaults to ``application/octet-stream``).
+            * ``(filename, data, content_type)`` -- a 3-tuple that also
+              specifies the content type.
+
+    Returns:
+        tuple: ``(body, content_type)`` where *body* is the encoded
+        ``bytes`` and *content_type* is the full header value including
+        the boundary.
+    """
+    boundary = uuid.uuid4().hex
+    boundary_bytes = boundary.encode()
+    parts: list[bytes] = []
+
+    if form:
+        for name, value in form.items():
+            parts.append(
+                b'--' + boundary_bytes + b'\r\n'
+                b'Content-Disposition: form-data; name="'
+                + name.encode()
+                + b'"\r\n\r\n'
+                + value.encode('utf-8')
+                + b'\r\n'
+            )
+
+    if files:
+        items: Iterable[tuple[str, _FileItem]]
+        if isinstance(files, Mapping):
+            items = files.items()
+        else:
+            items = files
+
+        for name, file_item in items:
+            if isinstance(file_item, bytes):
+                filename = None
+                data = file_item
+                file_content_type = 'application/octet-stream'
+            elif len(file_item) == 2:
+                filename, data = file_item  # type: ignore[misc]
+                file_content_type = 'application/octet-stream'
+            else:
+                filename, data, file_content_type = file_item  # type: ignore[misc]
+
+            disposition = (
+                b'Content-Disposition: form-data; name="' + name.encode() + b'"'
+            )
+            if filename is not None:
+                disposition += b'; filename="' + filename.encode() + b'"'
+
+            part = (
+                b'--' + boundary_bytes + b'\r\n' + disposition + b'\r\n'
+                b'Content-Type: '
+                + file_content_type.encode()
+                + b'\r\n\r\n'
+                + data
+                + b'\r\n'
+            )
+            parts.append(part)
+
+    parts.append(b'--' + boundary_bytes + b'--\r\n')
+
+    content_type = MEDIA_MULTIPART + '; boundary=' + boundary
+    return b''.join(parts), content_type
+
+
 def _prepare_sim_args(
     path: str,
     query_string: str | None,
@@ -2325,6 +2443,8 @@ def _prepare_sim_args(
     json: Any | None,
     extras: Mapping[str, Any] | None,
     msgpack: Any | None,
+    form: Mapping[str, str] | None = None,
+    files: (Mapping[str, _FileItem] | Sequence[tuple[str, _FileItem]] | None) = None,
 ) -> tuple[str, str, HeaderArg | None, str | bytes | None, Mapping[str, Any]]:
     if not path.startswith('/'):
         raise ValueError("path must start with '/'")
@@ -2352,6 +2472,15 @@ def _prepare_sim_args(
     if content_type is not None:
         headers = dict(headers or {})
         headers['Content-Type'] = content_type
+
+    if form is not None or files is not None:
+        if body is not None or json is not None or msgpack is not None:
+            raise ValueError(
+                'form/files may not be specified together with body, json, or msgpack.'
+            )
+        body, multipart_ct = _encode_multipart_formdata(form, files)
+        headers = dict(headers or {})
+        headers['Content-Type'] = multipart_ct
 
     if json is not None:
         body = json_module.dumps(json, ensure_ascii=False)
