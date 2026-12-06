@@ -246,6 +246,68 @@ class TestConflicts:
             client.simulate_post('/x', form={'a': 'b'}, msgpack={'k': 'v'})
 
 
+class TestEdgeCases:
+    """Edge cases for form/files encoding."""
+
+    def test_empty_string_form_value(self, client):
+        resp = client.simulate_post('/upload', form={'field': ''})
+
+        assert resp.status_code == 200
+        assert resp.json[0]['data'] == ''
+        assert resp.json[0]['name'] == 'field'
+
+    def test_empty_bytes_file(self, client):
+        resp = client.simulate_post(
+            '/upload',
+            files={'doc': ('empty.bin', b'', 'application/octet-stream')},
+        )
+
+        assert resp.status_code == 200
+        assert resp.json[0]['data'] == ''
+        assert resp.json[0]['filename'] == 'empty.bin'
+
+    def test_form_only_no_files(self, client):
+        resp = client.simulate_post('/upload', form={'key': 'val'}, files=None)
+
+        assert resp.status_code == 200
+        assert len(resp.json) == 1
+        assert resp.json[0]['name'] == 'key'
+
+    def test_files_only_no_form(self, client):
+        resp = client.simulate_post('/upload', form=None, files={'f': b'data'})
+
+        assert resp.status_code == 200
+        assert len(resp.json) == 1
+        assert resp.json[0]['name'] == 'f'
+
+    def test_large_form_value(self, client):
+        big_value = 'x' * 10000
+        resp = client.simulate_post('/upload', form={'big': big_value})
+
+        assert resp.status_code == 200
+        assert resp.json[0]['data'] == big_value
+
+    def test_large_file(self, client):
+        big_data = b'\x00' * 50000
+        resp = client.simulate_post(
+            '/upload',
+            files={'big': ('big.bin', big_data, 'application/octet-stream')},
+        )
+
+        assert resp.status_code == 200
+        assert len(resp.json[0]['data']) == 50000
+
+    def test_content_type_kwarg_overridden_by_form(self, client):
+        resp = client.simulate_post(
+            '/upload',
+            form={'a': 'b'},
+            content_type='text/plain',
+        )
+
+        assert resp.status_code == 200
+        assert len(resp.json) == 1
+
+
 class TestContentTypeHeader:
     """The multipart Content-Type header is set automatically."""
 
