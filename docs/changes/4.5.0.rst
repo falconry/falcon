@@ -30,5 +30,6 @@ Many thanks to all of our talented and stylish contributors for this release!
 - `livianessvein <https://github.com/livianessvein>`__
 - `MakroMB <https://github.com/MakroMB>`__
 - `ogormans-deptstack <https://github.com/ogormans-deptstack>`__
+- `ritsth <https://github.com/ritsth>`__
 - `tanmay-satija <https://github.com/tanmay-satija>`__
 - `vytas7 <https://github.com/vytas7>`__
