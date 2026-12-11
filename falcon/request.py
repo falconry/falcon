@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from datetime import date as py_date
 from datetime import datetime
 from io import BytesIO
+import logging
 from typing import (
     Any,
     Callable,
@@ -2853,11 +2854,26 @@ class Request:
         Prepends timestamp and request info to message, and writes the
         result out to the WSGI server's error stream (`wsgi.error`).
 
+        If :attr:`~.RequestOptions.logger` is set, the message is logged
+        there at the ``ERROR`` level instead, unless
+        :attr:`~.RequestOptions.log_to_wsgi_errors` asks for both.
+
         Args:
             message (str): Description of the problem.
 
         """
 
+        logger = self.options.logger
+        if logger is not None:
+            logger.error(
+                '[FALCON] %s %s => %s', self.method, self.relative_uri, message
+            )
+            if not self.options.log_to_wsgi_errors:
+                return
+
+        self._write_to_wsgi_errors(message)
+
+    def _write_to_wsgi_errors(self, message: str) -> None:
         if self.query_string:
             query_string_formatted = '?' + self.query_string
         else:
@@ -3030,6 +3046,26 @@ class RequestOptions:
     By default, handlers are provided for the ``application/json``,
     ``application/x-www-form-urlencoded`` and ``multipart/form-data`` media types.
     """
+    logger: logging.Logger | None
+    """Logger to report errors to (default ``None``).
+
+    This value is normally set via the `logger` argument of the
+    :class:`falcon.App` or :class:`falcon.asgi.App` initializer.
+
+    When ``None``, WSGI apps write errors to the ``wsgi.errors`` stream, and
+    ASGI apps use the ``'falcon'`` logger.
+
+    .. versionadded:: 4.5
+    """
+    log_to_wsgi_errors: bool
+    """Set to ``True`` to also write errors to the ``wsgi.errors`` stream when
+    :attr:`logger` is set (default ``False``).
+
+    This option has no effect on ASGI apps, since ASGI does not define an error
+    stream.
+
+    .. versionadded:: 4.5
+    """
 
     __slots__ = (
         'keep_blank_qs_values',
@@ -3038,6 +3074,8 @@ class RequestOptions:
         'strip_url_path_trailing_slash',
         'default_media_type',
         'media_handlers',
+        'logger',
+        'log_to_wsgi_errors',
     )
 
     def __init__(self) -> None:
@@ -3047,3 +3085,5 @@ class RequestOptions:
         self.strip_url_path_trailing_slash = False
         self.default_media_type = DEFAULT_MEDIA_TYPE
         self.media_handlers = Handlers()
+        self.logger = None
+        self.log_to_wsgi_errors = False
