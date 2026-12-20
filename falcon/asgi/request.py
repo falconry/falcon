@@ -782,7 +782,9 @@ class Request(request.Request):
             asgi_name = _name_cache[name]
         except KeyError:
             asgi_name = name.lower().encode('latin1')
-            if len(_name_cache) < 64:  # Somewhat arbitrary ceiling to mitigate abuse
+            # NOTE(MakroMB): Keep the cache bounded. On CPython, a dict with
+            #   85 string keys uses the same table size as one with 64 keys.
+            if len(_name_cache) < 85:
                 _name_cache[name] = asgi_name
 
         # Use try..except to optimize for the header existing in most cases
