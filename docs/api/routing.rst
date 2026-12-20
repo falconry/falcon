@@ -407,6 +407,11 @@ A custom router is any class that implements the following interface:
 
             """
 
+Custom routers may also implement a ``remove_route(uri_template)`` method in
+order to support :meth:`falcon.App.remove_route`. This method is optional; if
+the router does not implement it, calling :meth:`falcon.App.remove_route` raises
+:class:`NotImplementedError`.
+
 Suffixed Responders
 -------------------
 
