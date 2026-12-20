@@ -21,6 +21,7 @@ from collections.abc import Awaitable
 from collections.abc import Iterable
 from inspect import isasyncgenfunction
 from inspect import iscoroutinefunction
+import logging
 import traceback
 from typing import (
     Any,
@@ -329,6 +330,12 @@ class App(falcon.app.App[_ReqT, _RespT]):
         sink_before_static_route (bool): Indicates if the sinks should be processed
             before (when ``True``) or after (when ``False``) the static routes.
             This has an effect only if no route was matched. (default ``True``)
+
+        logger (logging.Logger): Logger to report errors to, in lieu of the
+            ``'falcon'`` logger. The instance is stored as
+            :attr:`.RequestOptions.logger` (default ``None``).
+
+            .. versionadded:: 4.5
     '''
 
     _STATIC_ROUTE_TYPE = routing.StaticRouteAsync
@@ -376,6 +383,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
         independent_middleware: bool = ...,
         cors_enable: bool = ...,
         sink_before_static_route: bool = ...,
+        logger: logging.Logger | None = ...,
     ) -> None: ...
 
     @overload
@@ -391,6 +399,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
         independent_middleware: bool = ...,
         cors_enable: bool = ...,
         sink_before_static_route: bool = ...,
+        logger: logging.Logger | None = ...,
     ) -> None: ...
 
     @overload
@@ -406,6 +415,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
         independent_middleware: bool = ...,
         cors_enable: bool = ...,
         sink_before_static_route: bool = ...,
+        logger: logging.Logger | None = ...,
     ) -> None: ...
 
     @overload
@@ -421,6 +431,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
         independent_middleware: bool = ...,
         cors_enable: bool = ...,
         sink_before_static_route: bool = ...,
+        logger: logging.Logger | None = ...,
     ) -> None: ...
 
     def __init__(
@@ -435,6 +446,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
         independent_middleware: bool = True,
         cors_enable: bool = False,
         sink_before_static_route: bool = True,
+        logger: logging.Logger | None = None,
     ) -> None:
         super().__init__(
             media_type,
@@ -445,6 +457,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
             independent_middleware,
             cors_enable,
             sink_before_static_route,
+            logger,
         )
 
         self.ws_options = WebSocketOptions()
@@ -453,6 +466,11 @@ class App(falcon.app.App[_ReqT, _RespT]):
         self.add_error_handler(
             WebSocketDisconnected, self._ws_disconnected_error_handler
         )
+
+    @property
+    def _logger(self) -> logging.Logger:
+        logger = self.req_options.logger
+        return falcon._logger if logger is None else logger
 
     @_wrap_asgi_coroutine_func
     async def __call__(  # type: ignore[override] # noqa: C901
@@ -1316,7 +1334,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
             self._compose_status_response(req, resp, status)
         elif ws:
             code = http_status_to_ws_code(status.status_code)
-            falcon._logger.error(
+            self._logger.error(
                 '[FALCON] HTTPStatus %s raised while handling WebSocket. '
                 'Closing with code %s',
                 status,
@@ -1338,7 +1356,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
             self._compose_error_response(req, resp, error)
         elif ws:
             code = http_status_to_ws_code(error.status_code)
-            falcon._logger.error(
+            self._logger.error(
                 '[FALCON] HTTPError %s raised while handling WebSocket. '
                 'Closing with code %s',
                 error,
@@ -1356,7 +1374,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
         params: dict[str, Any],
         ws: WebSocket | None = None,
     ) -> None:
-        falcon._logger.error('[FALCON] Unhandled exception in ASGI app', exc_info=error)
+        self._logger.error('[FALCON] Unhandled exception in ASGI app', exc_info=error)
 
         if resp:
             self._compose_error_response(req, resp, falcon.HTTPInternalServerError())
@@ -1375,7 +1393,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
     ) -> None:
         assert resp is None
         assert ws is not None
-        falcon._logger.debug(
+        self._logger.debug(
             '[FALCON] WebSocket client disconnected with code %i', error.code
         )
         await self._ws_cleanup_on_error(ws)
@@ -1503,7 +1521,7 @@ class App(falcon.app.App[_ReqT, _RespT]):
             if 'invalid close code' in str(ex).lower():
                 await ws.close(_FALLBACK_WS_ERROR_CODE)
             else:
-                falcon._logger.warning(
+                self._logger.warning(
                     (
                         '[FALCON] Attempt to close web connection cleanly '
                         'failed due to raised error.'

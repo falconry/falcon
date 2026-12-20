@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from functools import wraps
 from inspect import iscoroutinefunction
+import logging
 import pathlib
 import re
 from re import Pattern
@@ -217,6 +218,13 @@ class App(Generic[_ReqT, _RespT]):
         sink_before_static_route (bool): Indicates if the sinks should be processed
             before (when ``True``) or after (when ``False``) the static routes.
             This has an effect only if no route was matched. (default ``True``)
+
+        logger (logging.Logger): Logger to report errors to, in lieu of the
+            ``wsgi.errors`` stream (WSGI) or the ``'falcon'`` logger (ASGI).
+            The instance is stored as :attr:`.RequestOptions.logger`
+            (default ``None``).
+
+            .. versionadded:: 4.5
     '''
 
     _META_METHODS: ClassVar[frozenset[str]] = frozenset(constants._META_METHODS)
@@ -311,6 +319,7 @@ class App(Generic[_ReqT, _RespT]):
         independent_middleware: bool = ...,
         cors_enable: bool = ...,
         sink_before_static_route: bool = ...,
+        logger: logging.Logger | None = ...,
     ) -> None: ...
 
     @overload
@@ -326,6 +335,7 @@ class App(Generic[_ReqT, _RespT]):
         independent_middleware: bool = ...,
         cors_enable: bool = ...,
         sink_before_static_route: bool = ...,
+        logger: logging.Logger | None = ...,
     ) -> None: ...
 
     @overload
@@ -341,6 +351,7 @@ class App(Generic[_ReqT, _RespT]):
         independent_middleware: bool = ...,
         cors_enable: bool = ...,
         sink_before_static_route: bool = ...,
+        logger: logging.Logger | None = ...,
     ) -> None: ...
 
     @overload
@@ -356,6 +367,7 @@ class App(Generic[_ReqT, _RespT]):
         independent_middleware: bool = ...,
         cors_enable: bool = ...,
         sink_before_static_route: bool = ...,
+        logger: logging.Logger | None = ...,
     ) -> None: ...
 
     def __init__(
@@ -370,6 +382,7 @@ class App(Generic[_ReqT, _RespT]):
         independent_middleware: bool = True,
         cors_enable: bool = False,
         sink_before_static_route: bool = True,
+        logger: logging.Logger | None = None,
     ) -> None:
         self._cors_enable = cors_enable
         self._sink_before_static_route = sink_before_static_route
@@ -397,6 +410,7 @@ class App(Generic[_ReqT, _RespT]):
         self.resp_options = ResponseOptions()
 
         self.req_options.default_media_type = media_type
+        self.req_options.logger = logger
         self.resp_options.default_media_type = media_type
 
         # NOTE(kgriffs): Add default error handlers
@@ -1332,7 +1346,19 @@ class App(Generic[_ReqT, _RespT]):
     def _python_error_handler(
         self, req: _ReqT, resp: _RespT, error: Exception, params: dict[str, Any]
     ) -> None:
-        req.log_error(traceback.format_exc())
+        logger = self.req_options.logger
+        if logger is None:
+            req.log_error(traceback.format_exc())
+        else:
+            logger.error(
+                '[FALCON] Unhandled exception in WSGI app: %s %s',
+                req.method,
+                req.relative_uri,
+                exc_info=error,
+            )
+            if self.req_options.log_to_wsgi_errors:
+                req._write_to_wsgi_errors(traceback.format_exc())
+
         self._compose_error_response(req, resp, HTTPInternalServerError())
 
     def _find_error_handler(self, ex: Exception) -> ErrorHandler[_ReqT, _RespT] | None:
