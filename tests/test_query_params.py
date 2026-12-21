@@ -8,6 +8,8 @@ import pytest
 
 import falcon
 from falcon.errors import HTTPInvalidParam
+from falcon.errors import HTTPMissingParam
+from falcon.errors import MediaMalformedError
 import falcon.testing as testing
 from falcon.util import deprecation
 
@@ -39,6 +41,11 @@ class Resource(testing.SimpleTestResource):
         pass
 
 
+@pytest.fixture(scope='session')
+def yaml():
+    return pytest.importorskip('yaml')
+
+
 @pytest.fixture
 def resource():
     return Resource()
@@ -52,6 +59,18 @@ def client(asgi, util):
             app.req_options.auto_parse_form_urlencoded = True
 
     return testing.TestClient(app)
+
+
+@pytest.fixture
+def yaml_handler(yaml):
+    class YAMLHandler:
+        def deserialize(self, stream, content_type, content_length):
+            try:
+                return yaml.safe_load(stream)
+            except ValueError as ex:
+                raise MediaMalformedError('YAML') from ex
+
+    return YAMLHandler()
 
 
 def simulate_request_get_query_params(client, path, query_string, **kwargs):
@@ -797,6 +816,120 @@ class TestQueryParams:
         # There are three 'cat' keys; order is preserved.
         assert req.get_param_as_list('cat') == ['6', '5', '4']
 
+    def test_allow_multiple(self, simulate_request, client, resource):
+        client.app.add_route('/', resource)
+        query_string = 'ant=1&bee=3&cat=6&cat=5'
+        simulate_request(client=client, path='/', query_string=query_string)
+
+        req = resource.captured_req
+        store = {}
+        assert req.get_param('ant', allow_multiple=True) == '1'
+        assert req.get_param('bee', store=store, allow_multiple=True) == '3'
+        assert store == {'bee': '3'}
+        assert req.get_param('ant', required=True, allow_multiple=True) == '1'
+        # A repeated key is refused instead of being guessed; see the next test.
+        with pytest.raises(HTTPInvalidParam):
+            req.get_param('cat', allow_multiple=False)
+
+    def test_allow_multiple_not_found(self, simulate_request, client, resource):
+        client.app.add_route('/', resource)
+        query_string = 'ant=1'
+        simulate_request(client=client, path='/', query_string=query_string)
+
+        req = resource.captured_req
+        store = {}
+        # NOTE(vytas): The param is absent, so allow_multiple has no effect.
+        assert req.get_param('bee', allow_multiple=False) is None
+        assert req.get_param('bee', store=store, allow_multiple=False) is None
+        assert req.get_param('bee', default='3', allow_multiple=False) == '3'
+        assert not store
+        with pytest.raises(HTTPMissingParam):
+            req.get_param('bee', required=True, allow_multiple=False)
+
+    def test_allow_multiple_rejects_repeated_keys(
+        self, simulate_request, client, resource
+    ):
+        client.app.add_route('/', resource)
+        query_string = 'ant=1&ant=2&bee=3&bee=4'
+        simulate_request(client=client, path='/', query_string=query_string)
+
+        req = resource.captured_req
+        for name, values in (('ant', ('1', '2')), ('bee', ('3', '4'))):
+            # Without the keyword, one of the values is returned, undefined
+            # which one (see .test_multiple_form_keys).
+            assert req.get_param(name) in values
+            with pytest.raises(HTTPInvalidParam):
+                req.get_param(name, allow_multiple=False)
+
+    @pytest.mark.parametrize(
+        'method_name, value, expected',
+        [
+            ('get_param', '42', '42'),
+            ('get_param_as_int', '42', 42),
+            ('get_param_as_float', '4.2', 4.2),
+            ('get_param_as_bool', 'true', True),
+            (
+                'get_param_as_uuid',
+                '64be949b-3433-4d36-a4a8-9f19d352fee8',
+                UUID('64be949b-3433-4d36-a4a8-9f19d352fee8'),
+            ),
+            (
+                'get_param_as_datetime',
+                '2015-04-20T10:10:10Z',
+                datetime(2015, 4, 20, 10, 10, 10, tzinfo=timezone.utc),
+            ),
+            ('get_param_as_date', '2015-04-20', date(2015, 4, 20)),
+            ('get_param_as_json', '[1,2]', [1, 2]),
+            ('get_param_as_media', '{"foo":"bar"}', {'foo': 'bar'}),
+        ],
+    )
+    def test_allow_multiple_other_helpers(
+        self, simulate_request, client, resource, method_name, value, expected
+    ):
+        client.app.add_route('/', resource)
+        # NOTE(vytas): Identical values still count as multiple values.
+        query_string = f'ant={value}&ant={value}'
+        simulate_request(client=client, path='/', query_string=query_string)
+
+        req = resource.captured_req
+        get_param = getattr(req, method_name)
+        # By default, one of the values is returned, but it is undefined which.
+        assert get_param('ant') == expected
+        with pytest.raises(HTTPInvalidParam):
+            get_param('ant', allow_multiple=False)
+
+    def test_allow_multiple_rejects_csv_when_enabled(
+        self, simulate_request, client, resource
+    ):
+        client.app.add_route('/', resource)
+        client.app.req_options.auto_parse_qs_csv = True
+        query_string = 'ant=1,2'
+        simulate_request(client=client, path='/', query_string=query_string)
+
+        req = resource.captured_req
+        # A comma-separated value is a list of values as well in this mode.
+        assert req.get_param_as_list('ant') == ['1', '2']
+        with pytest.raises(HTTPInvalidParam):
+            req.get_param('ant', allow_multiple=False)
+
+    def test_allow_multiple_error_response(self, client):
+        class Resource:
+            def on_get(self, req, resp):
+                resp.text = req.get_param('ant', allow_multiple=False)
+
+        client.app.add_route('/', Resource())
+
+        response = client.simulate_get('/', query_string='ant=1')
+        assert response.status_code == 200
+        assert response.text == '1'
+
+        response = client.simulate_get('/', query_string='ant=1&ant=2')
+        assert response.status_code == 400
+        assert response.json['title'] == 'Invalid parameter'
+        assert response.json['description'] == (
+            'The "ant" parameter is invalid. It may not have more than one value.'
+        )
+
     def test_get_date_valid(self, simulate_request, client, resource):
         client.app.add_route('/', resource)
         date_value = '2015-04-20'
@@ -969,6 +1102,85 @@ class TestQueryParams:
         req = resource.captured_req
         assert req.get_param_as_json('payload') == {'foo': 'bar'}
 
+    def test_get_param_as_media_valid(self, simulate_request, client, resource):
+        client.app.add_route('/', resource)
+        payload_dict = {'foo': 'bar'}
+        query_string = f'payload={json.dumps(payload_dict)}'
+        simulate_request(client=client, path='/', query_string=query_string)
+        req = resource.captured_req
+        assert (
+            req.get_param_as_media('payload', media_type=falcon.MEDIA_JSON)
+            == payload_dict
+        )
+
+    def test_get_param_as_media_missing(self, simulate_request, client, resource):
+        client.app.add_route('/', resource)
+        payload_dict = {'foo': 'bar'}
+        query_string = f'notthepayload={json.dumps(payload_dict)}'
+        simulate_request(client=client, path='/', query_string=query_string)
+        req = resource.captured_req
+        assert req.get_param_as_media('payload', media_type=falcon.MEDIA_JSON) is None
+
+    def test_get_param_as_media_invalid(self, simulate_request, client, resource):
+        client.app.add_route('/', resource)
+        simulate_request(client=client, path='/', query_string='payload=foobar')
+        req = resource.captured_req
+        with pytest.raises(HTTPInvalidParam):
+            req.get_param_as_media('payload', media_type=falcon.MEDIA_JSON)
+
+    def test_get_param_as_media_default_media_type(
+        self, simulate_request, client, resource
+    ):
+        client.app.add_route('/', resource)
+        client.app.req_options.default_media_type = falcon.MEDIA_JSON
+        payload_dict = {'foo': 'bar'}
+        query_string = f'payload={json.dumps(payload_dict)}'
+        simulate_request(client=client, path='/', query_string=query_string)
+        req = resource.captured_req
+        # Call without media_type to trigger fallback to default_media_type
+        assert req.get_param_as_media('payload') == payload_dict
+
+    def test_get_param_as_media_no_handler(self, simulate_request, client, resource):
+        client.app.add_route('/', resource)
+        simulate_request(client=client, path='/', query_string='payload=test')
+        req = resource.captured_req
+        with pytest.raises(ValueError, match='No media handler is configured'):
+            req.get_param_as_media('payload', media_type='application/xml')
+
+    def test_get_param_as_media_yaml(
+        self, simulate_request, client, resource, yaml_handler
+    ):
+        client.app.add_route('/', resource)
+        client.app.req_options.media_handlers[falcon.MEDIA_YAML] = yaml_handler
+        simulate_request(client=client, path='/', query_string='data={k1:+1,k2:+true}')
+        req = resource.captured_req
+
+        result = req.get_param_as_media('data', media_type=falcon.MEDIA_YAML)
+        assert result == {'k1': 1, 'k2': True}
+
+    def test_get_param_as_media_default_yaml(
+        self, simulate_request, client, resource, yaml_handler
+    ):
+        client.app.add_route('/', resource)
+        client.app.req_options.default_media_type = falcon.MEDIA_YAML
+        client.app.req_options.media_handlers[falcon.MEDIA_YAML] = yaml_handler
+        simulate_request(client=client, path='/', query_string='data={k1:+1,k2:+true}')
+        req = resource.captured_req
+
+        result = req.get_param_as_media('data')
+        assert result == {'k1': 1, 'k2': True}
+
+    def test_get_param_as_media_no_default_handler(
+        self, simulate_request, client, resource
+    ):
+        client.app.add_route('/', resource)
+        client.app.req_options.default_media_type = falcon.MEDIA_YAML
+        simulate_request(client=client, path='/', query_string='data={k1:+1,k2:+true}')
+        req = resource.captured_req
+
+        with pytest.raises(ValueError, match='No media handler is configured'):
+            req.get_param_as_media('data')
+
     def test_has_param(self, simulate_request, client, resource):
         client.app.add_route('/', resource)
         query_string = 'ant=1'
@@ -981,6 +1193,154 @@ class TestQueryParams:
         assert not req.has_param('bee')
         # There is not a None key
         assert not req.has_param(None)
+
+
+class TestGetParamAsDict:
+    def test_deep_object(self, asgi, util):
+        req = util.create_req(asgi, query_string='user[name]=Ash&user[age]=36')
+        assert req.get_param_as_dict('user', deep_object=True) == {
+            'name': 'Ash',
+            'age': '36',
+        }
+
+    def test_deep_object_multiple_objects(self, asgi, util):
+        req = util.create_req(
+            asgi,
+            query_string=(
+                'user[name]=Ash&user[age]=36&other[name]=Misty&other[age]=10'
+            ),
+        )
+        assert req.get_param_as_dict('user', deep_object=True) == {
+            'name': 'Ash',
+            'age': '36',
+        }
+        assert req.get_param_as_dict('other', deep_object=True) == {
+            'name': 'Misty',
+            'age': '10',
+        }
+
+    def test_deep_object_empty_value(self, asgi, util):
+        req = util.create_req(asgi, query_string='user[empty]=')
+        assert req.get_param_as_dict('user', deep_object=True) == {'empty': ''}
+
+    def test_deep_object_repeated_key(self, asgi, util):
+        # NOTE: A repeated deep-object key yields a list internally; only
+        #   the first value is kept.
+        req = util.create_req(
+            asgi, query_string='user[name]=Bond&user[name]=Blofeld&user[id]=007'
+        )
+        assert req.get_param_as_dict('user', deep_object=True) == {
+            'name': 'Bond',
+            'id': '007',
+        }
+
+    def test_deep_object_allow_multiple(self, asgi, util):
+        req = util.create_req(
+            asgi, query_string='user[name]=Bond&user[name]=Blofeld&user[id]=007'
+        )
+        assert req.get_param_as_dict('user', deep_object=True) == {
+            'name': 'Bond',
+            'id': '007',
+        }
+        with pytest.raises(HTTPInvalidParam) as ex:
+            req.get_param_as_dict('user', deep_object=True, allow_multiple=False)
+        assert ex.value.title == 'Invalid parameter'
+        assert ex.value.description == (
+            'The "user" parameter is invalid. '
+            'The "user[name]" key may not have multiple values.'
+        )
+
+    def test_deep_object_allow_multiple_rejects_csv_when_enabled(self, asgi, util):
+        options = falcon.RequestOptions()
+        options.auto_parse_qs_csv = True
+        req = util.create_req(
+            asgi, options=options, query_string='user[name]=Bond,Blofeld'
+        )
+        # A comma-separated value is a list of values as well in this mode.
+        assert req.get_param_as_dict('user', deep_object=True) == {'name': 'Bond'}
+        with pytest.raises(HTTPInvalidParam):
+            req.get_param_as_dict('user', deep_object=True, allow_multiple=False)
+
+    def test_deep_object_skips_non_matching(self, asgi, util):
+        req = util.create_req(
+            asgi, query_string='user[name]=Ash&weird%5D=looking&user_agent=test'
+        )
+        assert req.get_param_as_dict('user', deep_object=True) == {'name': 'Ash'}
+
+    def test_deep_object_missing_required(self, asgi, util):
+        req = util.create_req(asgi)
+        with pytest.raises(HTTPMissingParam):
+            req.get_param_as_dict('user', deep_object=True, required=True)
+
+    def test_deep_object_default(self, asgi, util):
+        req = util.create_req(asgi)
+        default = {'fallback': '1'}
+        assert (
+            req.get_param_as_dict('user', deep_object=True, default=default) is default
+        )
+
+    def test_deep_object_store(self, asgi, util):
+        req = util.create_req(asgi, query_string='user[name]=Ash&user[age]=36')
+        store = {}
+        result = req.get_param_as_dict('user', deep_object=True, store=store)
+        assert result == {'name': 'Ash', 'age': '36'}
+        assert store == {'user': {'name': 'Ash', 'age': '36'}}
+
+    def test_deep_object_ignores_delimiter(self, asgi, util):
+        req = util.create_req(asgi, query_string='user[name]=Ash&user[age]=36')
+        assert req.get_param_as_dict('user', deep_object=True, delimiter='|') == {
+            'name': 'Ash',
+            'age': '36',
+        }
+
+    def test_pairs(self, asgi, util):
+        req = util.create_req(asgi, query_string='pair=a&pair=1&pair=b&pair=2')
+        assert req.get_param_as_dict('pair') == {'a': '1', 'b': '2'}
+
+    def test_pairs_allow_multiple_ignored(self, asgi, util):
+        req = util.create_req(asgi, query_string='pair=a&pair=1&pair=b&pair=2')
+        assert req.get_param_as_dict('pair', allow_multiple=False) == {
+            'a': '1',
+            'b': '2',
+        }
+
+    def test_pairs_odd_length(self, asgi, util):
+        req = util.create_req(asgi, query_string='pair=a&pair=b&pair=c')
+        with pytest.raises(HTTPInvalidParam):
+            req.get_param_as_dict('pair')
+
+    def test_pairs_missing_required(self, asgi, util):
+        req = util.create_req(asgi)
+        with pytest.raises(HTTPMissingParam):
+            req.get_param_as_dict('pair', required=True)
+
+    def test_pairs_default(self, asgi, util):
+        req = util.create_req(asgi)
+        default = {'x': 'y'}
+        assert req.get_param_as_dict('pair', default=default) is default
+
+    def test_pairs_store(self, asgi, util):
+        req = util.create_req(asgi, query_string='pair=a&pair=1&pair=b&pair=2')
+        store = {}
+        result = req.get_param_as_dict('pair', store=store)
+        assert result == {'a': '1', 'b': '2'}
+        assert store == {'pair': {'a': '1', 'b': '2'}}
+
+    @pytest.mark.parametrize(
+        'query_string,delimiter',
+        [
+            ('pair=a|1|b|2', '|'),
+            ('pair=a|1|b|2', 'pipeDelimited'),
+            ('pair=a 1 b 2', ' '),
+            ('pair=a%201%20b%202', 'spaceDelimited'),
+        ],
+    )
+    def test_pairs_delimiter(self, asgi, util, query_string, delimiter):
+        req = util.create_req(asgi, query_string=query_string)
+        assert req.get_param_as_dict('pair', delimiter=delimiter) == {
+            'a': '1',
+            'b': '2',
+        }
 
 
 class TestPostQueryParams:

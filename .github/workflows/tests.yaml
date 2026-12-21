@@ -14,6 +14,9 @@ on:
 jobs:
   run-tox:
     name: tox -e ${{ matrix.tox.env }}${{ matrix.tox.platform-label || '' }}
+    # APPSEC(vytas): Establish global restrictive permissions baseline.
+    permissions:
+      contents: read
     runs-on: ${{ matrix.tox.os || matrix.default-os }}
     strategy:
       fail-fast: false
@@ -21,7 +24,7 @@ jobs:
         default-os:
           - "ubuntu-latest"
         python-version:
-          - "3.12"
+          - "3.14"
         tox:
           # Lint
           - env: pep8
@@ -29,16 +32,17 @@ jobs:
           - env: ruff
           # Documentation
           - env: docs
-          - env: towncrier
           # Typing
           - env: mypy
           - env: mypy_tests
+          - env: pyright_tests
           # Python tests
           - env: mintest
             coverage: true
           - env: pypy3
-            python-version: "pypy3.10"
+            python-version: "pypy3.11"
           - env: py39
+            os: ubuntu-24.04
             python-version: "3.9"
           - env: py310
             python-version: "3.10"
@@ -49,7 +53,6 @@ jobs:
           - env: py311_cython
             python-version: "3.11"
           - env: py312
-            coverage: true
             python-version: "3.12"
           - env: py312_cython
             python-version: "3.12"
@@ -58,13 +61,18 @@ jobs:
           - env: py313_cython
             python-version: "3.13"
           - env: py314
+            coverage: true
             python-version: "3.14"
           - env: py314_cython
             python-version: "3.14"
-          - env: py312_nocover
+          - env: py315
+            python-version: "3.15.0-rc.2 - 3.15.0"
+          - env: py315_cython
+            python-version: "3.15.0-rc.2 - 3.15.0"
+          - env: py314_nocover
             os: macos-latest
             platform-label: ' (macos)'
-          - env: py312_nocover
+          - env: py314_nocover
             os: windows-latest
             platform-label: ' (windows)'
           # Tutorials
@@ -73,8 +81,10 @@ jobs:
           - env: "ws_tutorial"
           # Tooling
           - env: "twine_check"
+          - env: "zizmor_github"
           # ASGI & WSGI servers
           - env: "daphne"
+          - env: "granian"
           - env: "hypercorn"
           - env: "wsgi_servers"
           # E2E tests
@@ -87,14 +97,15 @@ jobs:
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # NOTE(vytas): Work around
         #   https://github.com/codecov/codecov-action/issues/190
         with:
           fetch-depth: 2
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.tox.python-version || matrix.python-version }}
 
@@ -117,7 +128,7 @@ jobs:
           coverage combine
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         if: ${{ matrix.tox.coverage }}
         with:
           env_vars: PYTHON

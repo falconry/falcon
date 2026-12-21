@@ -44,6 +44,7 @@ import time
 from typing import (
     Any,
     Callable,
+    Final,
     TextIO,
 )
 
@@ -54,6 +55,7 @@ from falcon._typing import HeaderArg
 from falcon._typing import ResponseStatus
 import falcon.asgi
 from falcon.asgi_spec import AsgiEvent
+from falcon.asgi_spec import AsgiRequestScope
 from falcon.asgi_spec import EventType
 from falcon.asgi_spec import ScopeType
 from falcon.asgi_spec import WSCloseCode
@@ -146,16 +148,14 @@ class ASGIRequestEventEmitter:
 
     def __init__(
         self,
-        body: str | bytes | None = None,
+        body: str | bytes | memoryview | None = None,
         chunk_size: int | None = None,
         disconnect_at: int | float | None = None,
     ) -> None:
         if body is None:
             body = b''
         elif not isinstance(body, bytes):
-            body = body.encode()
-
-        body = memoryview(body)
+            body = body.encode()  # type: ignore[union-attr]
 
         if disconnect_at is None:
             disconnect_at = time.time() + 30
@@ -163,7 +163,7 @@ class ASGIRequestEventEmitter:
         if chunk_size is None:
             chunk_size = 4096
 
-        self._body: memoryview | None = body
+        self._body: memoryview | None = memoryview(body)
         self._chunk_size = chunk_size
         self._emit_empty_chunks = True
         self._disconnect_at = disconnect_at
@@ -396,6 +396,78 @@ class _WebSocketState(Enum):
     CLOSED = auto()
 
 
+class _WSContextManager:
+    _DEFAULT_CLOSE_TIMEOUT: Final[float] = 30.0
+
+    def __init__(
+        self,
+        ws: ASGIWebSocketSimulator,
+        task_req: asyncio.Task[Any],
+        close_timeout: float | None,
+    ) -> None:
+        self._ws = ws
+        self._task_req = task_req
+        self._close_timeout = close_timeout or self._DEFAULT_CLOSE_TIMEOUT
+
+    async def __aenter__(self) -> ASGIWebSocketSimulator:
+        ready_waiter = asyncio.create_task(self._ws.wait_ready())
+
+        try:
+            # NOTE(kgriffs): Wait on both so that in the case that the request
+            #   task raises an error, we don't just end up masking it with an
+            #   asyncio.TimeoutError.
+            await asyncio.wait(
+                [ready_waiter, self._task_req],
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+
+            if ready_waiter.done():
+                await ready_waiter
+            else:
+                # NOTE(kgriffs): Retrieve the exception, if any
+                await self._task_req
+
+                # NOTE(kgriffs): This should complete gracefully (without a
+                #   timeout). It may raise WebSocketDisconnected, but that
+                #   is expected and desired for "normal" reasons that the
+                #   request task finished without accepting the connection.
+                await ready_waiter
+
+        except (Exception, asyncio.CancelledError):
+            # NOTE(vytas): Clean up if we failed to __enter__, e.g., the
+            #   handshake timed out, the app raised, or we were cancelled.
+            # NOTE(vytas): CancelledError is subclassed directly from
+            #   BaseException on 3.8+, hence the explicit inclusion; we only
+            #   cancel() the other tasks and immediately re-raise.
+            self._task_req.cancel()
+            ready_waiter.cancel()
+            raise
+
+        return self._ws
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        await self._ws.close()
+
+        try:
+            await asyncio.wait_for(self._task_req, self._close_timeout)
+        except asyncio.TimeoutError as ex:
+            # TODO(vytas): Here we catch and reraise asyncio.TimeoutError,
+            #   which is a deprecated alias of the built-in TimeoutError since
+            #   Python 3.11; however, we still support 3.10 in the Falcon 4.x
+            #   series.
+            #   In Falcon 5.0, change this and other instances in this file to
+            #   reference TimeoutError directly.
+            raise asyncio.TimeoutError(
+                f'Timed out after waiting {self._close_timeout} seconds for '
+                f'the WebSocket task to complete. Check the on_websocket '
+                f'responder for any conditions that may be preventing the '
+                f'task from terminating cleanly. '
+                f'(If you intentionally want to test how a long running task is '
+                f'cancelled by the ASGI server, you can pass a short timeout '
+                f'value to simulate_ws, and catch this asyncio.TimeoutError.)'
+            ) from ex
+
+
 class ASGIWebSocketSimulator:
     """Simulates a WebSocket client for testing a Falcon ASGI app.
 
@@ -411,9 +483,9 @@ class ASGIWebSocketSimulator:
         :meth:`~falcon.testing.ASGIConductor.simulate_ws`.
     """
 
-    _DEFAULT_WAIT_READY_TIMEOUT = 5
+    _DEFAULT_WAIT_READY_TIMEOUT: Final[float] = 5.0
 
-    def __init__(self) -> None:
+    def __init__(self, _timeout: float | None = None) -> None:
         self.__msgpack = None
 
         self._state = _WebSocketState.CONNECT
@@ -426,6 +498,7 @@ class ASGIWebSocketSimulator:
         self._collected_client_events: deque[AsgiEvent] = deque()
 
         self._event_handshake_complete = asyncio.Event()
+        self._wait_ready_timeout = _timeout or self._DEFAULT_WAIT_READY_TIMEOUT
 
     @property
     def ready(self) -> bool:
@@ -471,7 +544,7 @@ class ASGIWebSocketSimulator:
         """  # noqa: D205
         return self._accepted_headers
 
-    async def wait_ready(self, timeout: int | None = None) -> None:
+    async def wait_ready(self, timeout: float | None = None) -> None:
         """Wait until the connection has been accepted or denied.
 
         This coroutine can be awaited in order to pause execution until the
@@ -479,22 +552,21 @@ class ASGIWebSocketSimulator:
         error will be raised to the caller.
 
         Keyword Args:
-            timeout (int): Number of seconds to wait before giving up and
-                raising an error (default: ``5``).
+            timeout (float): Number of seconds to wait before giving up and
+                raising an error (default: ``5.0``).
         """
 
-        timeout = timeout or self._DEFAULT_WAIT_READY_TIMEOUT
+        timeout = timeout or self._wait_ready_timeout
 
         try:
             await asyncio.wait_for(self._event_handshake_complete.wait(), timeout)
-        except asyncio.TimeoutError:
-            msg = (
+        except asyncio.TimeoutError as ex:
+            raise asyncio.TimeoutError(
                 f'Timed out after waiting {timeout} seconds for the WebSocket '
                 f'handshake to complete. Check the on_websocket responder and '
                 f'any middleware for any conditions that may be stalling the '
                 f'request flow.'
-            )
-            raise asyncio.TimeoutError(msg)
+            ) from ex
 
         self._require_accepted()
 
@@ -610,7 +682,7 @@ class ASGIWebSocketSimulator:
                 'Expected TEXT payload but got BINARY instead'
             )
 
-        return text
+        return text  # type: ignore[no-any-return]
 
     async def receive_data(self) -> bytes:
         """Receive a message from the app with a binary data payload.
@@ -634,7 +706,7 @@ class ASGIWebSocketSimulator:
                 'Expected BINARY payload but got TEXT instead'
             )
 
-        return data
+        return data  # type: ignore[no-any-return]
 
     async def receive_json(self) -> Any:
         """Receive a message from the app with a JSON-encoded TEXT payload.
@@ -882,7 +954,7 @@ def get_unused_port() -> int:
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(('localhost', 0))
-        return s.getsockname()[1]
+        return int(s.getsockname()[1])
 
 
 def rand_string(min: int, max: int) -> str:
@@ -913,7 +985,7 @@ def create_scope(
     content_length: int | None = None,
     include_server: bool = True,
     cookies: CookieArg | None = None,
-) -> dict[str, Any]:
+) -> AsgiRequestScope:
     """Create a mock ASGI scope ``dict`` for simulating HTTP requests.
 
     Keyword Args:
@@ -981,7 +1053,7 @@ def create_scope(
     if query_string_bytes and query_string_bytes.startswith(b'?'):
         raise ValueError("query_string should not start with '?'")
 
-    scope: dict[str, Any] = {
+    scope: AsgiRequestScope = {
         'type': ScopeType.HTTP,
         'asgi': {
             'version': '3.0',
@@ -1057,7 +1129,7 @@ def create_scope_ws(
     include_server: bool = True,
     subprotocols: str | None = None,
     spec_version: str = '2.1',
-) -> dict[str, Any]:
+) -> AsgiRequestScope:
     """Create a mock ASGI scope ``dict`` for simulating WebSocket requests.
 
     Keyword Args:
@@ -1359,6 +1431,12 @@ def create_asgi_req(
     return req_type(scope, req_event_emitter, options=options)
 
 
+# NOTE(TudorGR): Deprecated in Falcon 4.3.
+# TODO(TudorGR): Remove in Falcon 5.0.
+@falcon.util.deprecated(
+    'This context manager is deprecated and will be removed in Falcon 5.0. '
+    'Please use contextlib.redirect_stdout and contextlib.redirect_stderr instead.'
+)
 @contextlib.contextmanager
 def redirected(
     stdout: TextIO = sys.stdout, stderr: TextIO = sys.stderr
@@ -1366,7 +1444,7 @@ def redirected(
     """Redirect stdout or stderr temporarily.
 
     For instance, this helper can be used to capture output from Falcon
-    reources under tests::
+    resources under tests::
 
         import io
 
@@ -1391,6 +1469,10 @@ def redirected(
     Tip:
         The popular `pytest <https://docs.pytest.org/>`__ also captures
         and suppresses output from successful tests by default.
+
+    .. deprecated:: 4.3
+        Use the stlib's :func:`contextlib.redirect_stdout` and
+        :func:`contextlib.redirect_stderr` instead.
     """
 
     old_stdout, old_stderr = sys.stdout, sys.stderr
@@ -1471,7 +1553,7 @@ def _add_headers_to_environ(env: dict[str, Any], headers: HeaderArg | None) -> N
 
 
 def _add_headers_to_scope(
-    scope: dict[str, Any],
+    scope: AsgiRequestScope,
     headers: HeaderArg | None,
     content_length: int | None,
     host: str,

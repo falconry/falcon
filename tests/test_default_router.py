@@ -1,4 +1,6 @@
 import textwrap
+from types import MethodType
+import warnings
 
 import pytest
 
@@ -101,6 +103,28 @@ class ResourceWithId:
 
     def on_get(self, req, resp):
         resp.text = self.resource_id
+
+
+class ResourceWithDefaultResponder:
+    def on_get(self, req, resp):
+        pass
+
+    def on_request(self, req, resp):
+        pass
+
+    def on_request_id(self, req, res, id):
+        pass
+
+
+class ResourceWithDefaultResponderAsgi:
+    async def on_get(self, req, resp):
+        pass
+
+    async def on_request(self, req, resp):
+        pass
+
+    async def on_request_id(self, req, res, id):
+        pass
 
 
 class SpamConverter:
@@ -241,6 +265,61 @@ def test_user_regression_special_chars(uri_template, path, expected_params):
     resource, __, params, __ = route
     assert resource.resource_id == 1
     assert params == expected_params
+
+
+@pytest.mark.parametrize(
+    'uri_template,path',
+    [
+        ("/rock'n'roll", "/rock'n'roll"),
+        ('/say"hi"', '/say"hi"'),
+        (r'/a\tb', r'/a\tb'),
+        (r'/back\slash', r'/back\slash'),
+        (r"/it's\here/now", r"/it's\here/now"),
+    ],
+)
+def test_literal_segment_quotes_and_backslashes(uri_template, path):
+    router = DefaultRouter()
+    router.add_route(uri_template, ResourceWithId(1))
+
+    with warnings.catch_warnings():
+        # NOTE(livianessvein): Invalid escape sequences in the generated
+        #   source would otherwise only surface as a SyntaxWarning.
+        warnings.simplefilter('error')
+        route = router.find(path)
+
+    assert route is not None
+    resource, __, params, __ = route
+    assert resource.resource_id == 1
+    assert params == {}
+
+
+@pytest.mark.parametrize(
+    'uri_template,path,expected_params',
+    [
+        ("/items/'{x}'", "/items/'42'", {'x': '42'}),
+        (r'/items/a\d{x}', r'/items/a\d42', {'x': '42'}),
+        (r'/items/{x}\{y}', r'/items/1\2', {'x': '1', 'y': '2'}),
+    ],
+)
+def test_complex_segment_quotes_and_backslashes(uri_template, path, expected_params):
+    router = DefaultRouter()
+    router.add_route(uri_template, ResourceWithId(1))
+
+    route = router.find(path)
+    assert route is not None
+    resource, __, params, __ = route
+    assert resource.resource_id == 1
+    assert params == expected_params
+
+
+def test_literal_segment_backslash_is_not_an_escape():
+    router = DefaultRouter()
+    router.add_route(r'/a\tb', ResourceWithId(1))
+
+    assert router.find(r'/a\tb') is not None
+    # NOTE(livianessvein): '\t' in the template is a backslash followed by
+    #   't', so it must not match an actual tab character.
+    assert router.find('/a\tb') is None
 
 
 # =====================================================================
@@ -692,6 +771,101 @@ def test_options_converters_invalid_name_on_update(router):
                 'valid_name': SpamConverter,
                 '7eleven': SpamConverter,
             }
+        )
+
+
+def test_options_default_to_on_request_disabled():
+    router = DefaultRouter()
+    router.add_route('/default', ResourceWithDefaultResponder())
+
+    __, method_map, __, __ = router.find('/default')
+
+    for responder in method_map.values():
+        # NOTE(gespyrop): Responders defined within the resource class create
+        # a new bound method wrapper every time they are accessed.
+        # We reference the underlying function for comparison.
+        # (see also: https://docs.python.org/3/reference/datamodel.html#instance-methods)
+        if isinstance(responder, MethodType):
+            responder = responder.__func__
+
+        assert responder is not ResourceWithDefaultResponder.on_request
+
+
+def test_options_default_to_on_request_enabled():
+    router = DefaultRouter()
+    router.options.default_to_on_request = True
+    router.add_route('/default', ResourceWithDefaultResponder())
+
+    __, method_map, __, __ = router.find('/default')
+
+    for method, responder in method_map.items():
+        # NOTE(gespyrop): Responders defined within the resource class create
+        # a new bound method wrapper every time they are accessed.
+        # We reference the underlying function for comparison.
+        # (see also: https://docs.python.org/3/reference/datamodel.html#instance-methods)
+        if isinstance(responder, MethodType):
+            responder = responder.__func__
+
+        if method in ('GET', 'OPTIONS', 'WEBSOCKET'):
+            assert responder is not ResourceWithDefaultResponder.on_request
+        else:
+            assert responder is ResourceWithDefaultResponder.on_request
+
+
+def test_on_request_suffix():
+    router = DefaultRouter()
+    router.options.default_to_on_request = True
+    router.add_route('/default/{id}', ResourceWithDefaultResponder(), suffix='id')
+
+    __, method_map, __, __ = router.find('/default/1')
+
+    for method, responder in method_map.items():
+        # NOTE(gespyrop): Responders defined within the resource class create
+        # a new bound method wrapper every time they are accessed.
+        # We reference the underlying function for comparison.
+        # (see also: https://docs.python.org/3/reference/datamodel.html#instance-methods)
+        if isinstance(responder, MethodType):
+            responder = responder.__func__
+
+        if method in ('OPTIONS', 'WEBSOCKET'):
+            assert responder is not ResourceWithDefaultResponder.on_request_id
+        else:
+            assert responder is ResourceWithDefaultResponder.on_request_id
+
+
+def test_synchronous_in_asgi(util):
+    router = DefaultRouter()
+    router.options.default_to_on_request = True
+    kwargs = {'_asgi': True}
+
+    with util.disable_asgi_non_coroutine_wrapping():
+        with pytest.raises(
+            TypeError,
+            match='responder must be a non-blocking '
+            'async coroutine \\(i.e., defined using async def\\) to '
+            'avoid blocking the main request thread.',
+        ):
+            router.add_route('/default', ResourceWithDefaultResponder(), **kwargs)
+
+
+def test_coroutine_in_wsgi():
+    router = DefaultRouter()
+    router.options.default_to_on_request = True
+
+    with pytest.raises(
+        TypeError,
+        match='responder must be a regular synchronous '
+        'method to be used with a WSGI app.',
+    ):
+        router.add_route('/default', ResourceWithDefaultResponderAsgi())
+
+    with pytest.raises(
+        TypeError,
+        match='responder must be a regular synchronous '
+        'method to be used with a WSGI app.',
+    ):
+        router.add_route(
+            '/default/{id}', ResourceWithDefaultResponderAsgi(), suffix='id'
         )
 
 

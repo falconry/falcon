@@ -1,0 +1,8 @@
+Literal URI template segments containing single quotes (e.g., ``/rock'n'roll``)
+or backslashes are now handled correctly by the default router. Previously, a
+single quote would break the compilation of the router (causing every request to
+fail with ``500 Internal Server Error``), while a backslash could either be
+interpreted as an escape sequence (resulting in a silent ``404 Not Found``) or
+emit a :class:`SyntaxWarning`.
+Backslashes in field segments containing literal text (e.g., ``/items/a\d{x}``)
+are now also matched literally instead of being treated as regex escapes.

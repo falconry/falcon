@@ -63,7 +63,7 @@ spec support out of the box. However, there are several community projects
 available in this vein. Our
 `Add on Catalog <https://github.com/falconry/falcon/wiki/Add-on-Catalog>`_ lists
 a couple of these projects, but you may also wish to search
-`PyPI <https://pypi.python.org/pypi>`_ for additional packages.
+`PyPI <https://pypi.org/>`_ for additional packages.
 
 If you are interested in the design-first approach mentioned above, you may
 also want to check out API design and gateway services such as Tyk, Apiary,
@@ -127,7 +127,7 @@ serve it via an :ref:`ASGI application server <install_asgi_server>` such as
 Uvicorn.
 
 Alternatively, IO-bound WSGI applications can be scaled using the battle-tested
-`gevent <http://www.gevent.org/>`_ library via Gunicorn or uWSGI.
+`gevent <https://www.gevent.org/>`_ library via Gunicorn or uWSGI.
 `meinheld <https://pypi.org/project/meinheld/>`_ has also been used
 successfully by the community to power high-throughput, low-latency WSGI
 services.
@@ -145,7 +145,7 @@ The async flavor of Falcon supports the
 See also: :ref:`ws`.
 
 WSGI applications might try leveraging
-`uWSGI's native WebSocket support <http://uwsgi.readthedocs.io/en/latest/WebSockets.html>`_
+`uWSGI's native WebSocket support <https://uwsgi.readthedocs.io/en/latest/WebSockets.html>`_
 or `gevent-websocket's <https://pypi.org/project/gevent-websocket>`_
 ``GeventWebSocketWorker`` for Gunicorn.
 
@@ -175,7 +175,7 @@ Further CORS customization is possible via :class:`~falcon.CORSMiddleware`
 For even more sophisticated use cases, have a look at Falcon add-ons from the
 community, such as `falcon-cors <https://github.com/lwcolton/falcon-cors>`_, or
 try one of the generic
-`WSGI CORS libraries available on PyPI <https://pypi.python.org/pypi?%3Aaction=search&term=cors&submit=search>`_.
+`WSGI CORS libraries available on PyPI <https://pypi.org/search/?q=cors>`_.
 If you use an API gateway, you might also look into what CORS functionality
 it provides at that level.
 
@@ -269,7 +269,7 @@ implement a simple WSGI wrapper that does the same thing:
 
         if host.startswith('api.'):
             return falcon_app(environ, start_response)
-        elif:
+        else:
             return webapp2_app(environ, start_response)
 
 See also `PEP 3333 <https://www.python.org/dev/peps/pep-3333/#environ-variables>`_
@@ -550,6 +550,8 @@ Downstream components or hooks could then use this information to
 authorize the request, taking into account the user's role and the requested
 resource.
 
+.. _faq_req_stream_read_hang:
+
 Why does req.stream.read() hang for certain requests?
 -----------------------------------------------------
 
@@ -557,6 +559,39 @@ This behavior is an unfortunate artifact of the request body mechanics not
 being fully defined by the WSGI spec (PEP-3333). This is discussed in the
 reference documentation for :attr:`~falcon.Request.stream`, and a workaround
 is provided in the form of :attr:`~falcon.Request.bounded_stream`.
+
+.. _faq_app_hang_timeout:
+
+Why does my application hang or time out?
+-----------------------------------------
+
+If a WSGI application is running under :mod:`wsgiref` (or a similar server) and
+attempts to call :attr:`req.stream.read() <falcon.Request.stream>` without
+specifying a size, the read call may hang. See :ref:`faq_req_stream_read_hang`
+above for how to work around this using :attr:`~falcon.Request.bounded_stream`.
+
+A WSGI application can also time out when all of its workers are blocked, which
+is particularly likely to happen in the case of a single synchronous worker.
+For example, if the application sends an HTTP request to itself from inside a
+responder, the worker will block waiting for its own response and eventually
+time out. The same issue can occur when a client (or a browser used for
+parallel debugging) sends more parallel requests than the number of available
+workers, or when responders contend on a shared :class:`threading.Lock`
+across requests.
+
+In an ASGI application, all ``async def`` responders and middleware methods on
+a worker share a single event loop. Performing blocking synchronous I/O (such
+as using ``requests``, a synchronous database driver, or :func:`time.sleep`) or
+heavy CPU-bound work directly inside an ``async`` method will block the entire
+event loop. Use async-compatible libraries instead, or offload unavoidable
+blocking calls via :func:`asyncio.to_thread`.
+
+To help pinpoint exactly where an event loop is being blocked, consider running
+your application with asyncio's `debug mode
+<https://docs.python.org/3/library/asyncio-dev.html#debug-mode>`__ enabled,
+e.g., by setting the ``PYTHONASYNCIODEBUG`` environment variable to ``1``.
+This will log a warning whenever a callback blocks the loop for longer than a
+configurable threshold.
 
 .. _trailing_slash_in_path:
 
@@ -612,8 +647,8 @@ Why are '+' characters in my params being converted to spaces?
 --------------------------------------------------------------
 The ``+`` character is often used instead of ``%20`` to represent spaces in
 query string params, due to the historical conflation of form parameter encoding
-(``application/x-www-form-urlencoded``) and URI percent-encoding.  Therefore,
-Falcon, converts ``+`` to a space when decoding strings.
+(``application/x-www-form-urlencoded``) and URI percent-encoding. Therefore,
+Falcon converts ``+`` to a space when decoding strings.
 
 To work around this, RFC 3986 specifies ``+`` as a reserved character,
 and recommends percent-encoding any such characters when their literal value is
@@ -849,9 +884,10 @@ How can I handle forward slashes within a route template field?
 ---------------------------------------------------------------
 
 Falcon 4.0 shipped initial support for
-`field converters <http://falcon.readthedocs.io/en/stable/api/routing.html#field-converters>`_
-that can match multiple segments. The ``path`` :class:`field converter <~falcon.routing.PathConverter>`
-is capable of consuming multiple path segments when placed at the end of the URL template.
+:ref:`field converters <routing_field_converters>` that can match multiple
+segments. The ``path`` :class:`field converter <falcon.routing.PathConverter>`
+is capable of consuming multiple path segments when placed at the end of the
+URL template.
 
 In previous versions, you can work around the issue by implementing a Falcon
 middleware component to rewrite the path before it is routed. If you control
@@ -1051,7 +1087,7 @@ By default, Falcon enables the `secure` cookie attribute. Therefore, if you are
 testing your app over HTTP (instead of HTTPS), the client will not send the
 cookie in subsequent requests.
 
-(See also the :ref:`cookie documentation <cookie-secure-attribute>`.)
+(See also the :ref:`Secure cookie attribute <cookie-secure-attribute>`.)
 
 .. _serve-downloadable-as:
 
@@ -1274,9 +1310,9 @@ How do I test my Falcon app? Can I use pytest?
 
 Falcon's testing framework supports both ``unittest`` and ``pytest``. In fact,
 the tutorial in the docs provides an excellent introduction to
-`testing Falcon apps with pytest <http://falcon.readthedocs.io/en/stable/user/tutorial.html#testing-your-application>`_.
+`testing Falcon apps with pytest <testing_tutorial>`_.
 
-(See also: `Testing <http://falcon.readthedocs.io/en/stable/api/testing.html>`_)
+(See also: :ref:`testing`)
 
 Can I shut my server down cleanly from the app?
 -----------------------------------------------
@@ -1372,10 +1408,49 @@ To include multiple values, simply use ``"; "`` to separate each name-value
 pair. For example, if you were to pass ``{'Cookie': 'xxx=yyy; hello=world'}``,
 you would get ``{'cookies': {'xxx': 'yyy', 'hello': 'world'}}``.
 
+How can I set header fields when simulating requests?
+-----------------------------------------------------
+
+Default header fields can be overwritten to simulate unexpected
+behavior. For instance, to test the condition where a ``POST``
+request has an empty body but the value of ``Content-Length``
+is non-zero, we can overwrite that value in the header.
+
+.. code:: python
+
+    import falcon
+    import falcon.testing
+    import pytest
+
+    class PostTest:
+
+        def on_post(self, req, resp):
+            if req.content_length in (None, 0):
+                resp.status = falcon.HTTP_200
+            else:
+                if req.stream.read(req.content_length or 0):
+                    resp.status = falcon.HTTP_201
+                else:
+                    resp.status = falcon.HTTP_400
+
+    @pytest.fixture
+    def client():
+        app = falcon.App()
+        app.add_route('/resource', PostTest())
+
+        return falcon.testing.TestClient(app)
+
+
+    def test_post_empty_body_with_length(client):
+        headers = [('Content-Length', '1'),]
+        body = ''
+        result = client.simulate_post(path='/resource', body=body, headers=headers)
+        assert(result.status == falcon.HTTP_400)
+
 Why do I see no error tracebacks in my ASGI application?
 --------------------------------------------------------
 
-When using Falcon with an ASGI server like Uvicorn,
+When using Falcon with an ASGI server,
 you might notice that server errors do not include any traceback by default.
 This behavior differs from WSGI, where the PEP-3333 specification defines the
 `wsgi.errors <https://peps.python.org/pep-3333/#environ-variables>`__ stream
@@ -1385,8 +1460,17 @@ This behavior differs from WSGI, where the PEP-3333 specification defines the
 Since there is no standardized way to log errors back to the ASGI server,
 the framework simply opts to log them using the ``falcon``
 :class:`logger <logging.Logger>`.
+As a well-behaved library, Falcon does not preconfigure any loggers since that
+might interfere with the user's logging setup.
 
-The easiest way to get started is configuring the root logger via
+Starting with Falcon :doc:`4.3 </changes/4.3.0>`, however, the framework no
+longer adds an instance of :class:`logging.NullHandler` to the ``falcon``
+logger, so error tracebacks may still reach ``sys.stderr`` via the
+:any:`logging.lastResort` handler (but it depends on the existing logging
+configuration of the ASGI server in question).
+
+If you are seeing an HTTP 500 error response without any corresponding
+traceback, the easiest way to get started is configuring the root logger via
 :func:`logging.basicConfig`:
 
 .. code:: python
@@ -1412,4 +1496,4 @@ By adding the above logging configuration, you should now see tracebacks logged
 to :any:`stderr <sys.stderr>` when accessing ``/things``.
 
 For additional details on this topic,
-please refer to :ref:`debugging_asgi_applications`.
+please refer to the ASGI tutorial: :ref:`debugging_asgi_applications`.

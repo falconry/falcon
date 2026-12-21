@@ -31,15 +31,15 @@ def extract_sdist(archive, target):
         targz.extractall(target)
 
     content = target / archive.with_suffix('').stem
-    assert content.is_dir, 'no extracted directory found, something is wrong!'
+    assert content.is_dir(), 'no extracted directory found, something is wrong!'
     logging.info(f'Extracted {archive} to {content}.')
     return content
 
 
-def exec_tox(tox_ini_dir):
-    logging.info(f'Running tox in {tox_ini_dir}...')
+def exec_tox(project_dir):
+    logging.info(f'Running tox in {project_dir}...')
     subprocess.check_call(('tox', '--version'))
-    subprocess.check_call(('tox',), cwd=tox_ini_dir)
+    subprocess.check_call(('tox',), cwd=project_dir)
 
 
 def _cleanup(target):

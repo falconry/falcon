@@ -34,6 +34,7 @@ from falcon._typing import AsgiReceive
 from falcon._typing import StoreArg
 from falcon._typing import UnsetOr
 from falcon.asgi_spec import AsgiEvent
+from falcon.asgi_spec import AsgiRequestScope
 from falcon.constants import SINGLETON_HEADERS
 from falcon.forwarded import Forwarded
 from falcon.util import deprecation
@@ -99,7 +100,7 @@ class Request(request.Request):
     _media_error: Exception | None = None
     _stream: BoundedStream | None = None
 
-    scope: dict[str, Any]
+    scope: AsgiRequestScope
     """Reference to the ASGI HTTP connection scope passed in
     from the server (see also: `Connection Scope`_).
 
@@ -111,7 +112,7 @@ class Request(request.Request):
 
     def __init__(
         self,
-        scope: dict[str, Any],
+        scope: AsgiRequestScope,
         receive: AsgiReceive,
         first_event: AsgiEvent | None = None,
         options: request.RequestOptions | None = None,
@@ -255,11 +256,20 @@ class Request(request.Request):
     # trouble.
     # ------------------------------------------------------------------------
 
+    # NOTE(vytas): Duplicating docstrings from the WSGI flavor here, otherwise
+    #   Sphinx doesn't seem to pick them up.
     auth: str | None = asgi_helpers._header_property('Authorization')
+    """Value of the Authorization header, or ``None`` if the header is missing."""
     expect: str | None = asgi_helpers._header_property('Expect')
+    """Value of the Expect header, or ``None`` if the header is missing."""
     if_range: str | None = asgi_helpers._header_property('If-Range')
+    """Value of the If-Range header, or ``None`` if the header is missing."""
+    last_event_id: str | None = asgi_helpers._header_property('Last-Event-ID')
+    """Value of the Last-Event-ID header, or ``None`` if the header is missing."""
     referer: str | None = asgi_helpers._header_property('Referer')
+    """Value of the Referer header, or ``None`` if the header is missing."""
     user_agent: str | None = asgi_helpers._header_property('User-Agent')
+    """Value of the User-Agent header, or ``None`` if the header is missing."""
 
     @property
     def accept(self) -> str:
@@ -489,7 +499,12 @@ class Request(request.Request):
                 #   effectively what we are doing since we only ever
                 #   access this field when setting self._cached_access_route
                 client, __ = self.scope['client']
-            except KeyError:
+            # NOTE(vytas): Uvicorn may explicitly set scope['client'] to None.
+            #   According to the spec, it does default to None when missing,
+            #   but it is unclear whether it can be explicitly set to None, or
+            #   it must be a valid iterable when present. In any case, we
+            #   simply catch TypeError here too to account for this scenario.
+            except (KeyError, TypeError):
                 # NOTE(kgriffs): Default to localhost so that app logic does
                 #   note have to special-case the handling of a missing
                 #   client field in the connection scope. This should be
@@ -790,6 +805,7 @@ class Request(request.Request):
         required: Literal[True],
         store: StoreArg = ...,
         default: str | None = ...,
+        allow_multiple: bool = ...,
     ) -> str: ...
 
     @overload
@@ -800,6 +816,7 @@ class Request(request.Request):
         store: StoreArg = ...,
         *,
         default: str,
+        allow_multiple: bool = ...,
     ) -> str: ...
 
     @overload
@@ -809,6 +826,7 @@ class Request(request.Request):
         required: bool = False,
         store: StoreArg = None,
         default: str | None = None,
+        allow_multiple: bool = True,
     ) -> str | None: ...
 
     def get_param(
@@ -817,6 +835,7 @@ class Request(request.Request):
         required: bool = False,
         store: StoreArg = None,
         default: str | None = None,
+        allow_multiple: bool = True,
     ) -> str | None:
         """Return the raw value of a query string parameter as a string.
 
@@ -839,7 +858,8 @@ class Request(request.Request):
 
             When multiple values are expected for a parameter,
             :meth:`~.get_param_as_list` can be used to retrieve all of
-            them at once.
+            them at once. Otherwise, pass ``allow_multiple=False`` to refuse
+            the request instead of guessing which value to return.
 
         Args:
             name (str): Parameter name, case-sensitive (e.g., 'sort').
@@ -852,6 +872,14 @@ class Request(request.Request):
                 the value of the param, but only if the param is present.
             default (any): If the param is not found returns the
                 given value instead of ``None``
+            allow_multiple (bool): Set to ``False`` to raise
+                ``HTTPInvalidParam`` instead of returning an arbitrary one of
+                the values, when the param resolves to more than one value
+                (default ``True``). Identical values still count as multiple
+                values, and a single occurrence of a param also resolves to
+                multiple values when
+                :attr:`~.RequestOptions.auto_parse_qs_csv` is enabled and the
+                value is a comma-separated list (e.g., ``foo=a,b,c``).
 
         Returns:
             str: The value of the param as a string, or ``None`` if param is
@@ -859,18 +887,29 @@ class Request(request.Request):
 
         Raises:
             HTTPBadRequest: A required param is missing from the request.
+            HTTPInvalidParam: `allow_multiple` is ``False``, and the param
+                resolves to more than one value.
+
+        .. versionadded:: 4.4
+            The `allow_multiple` keyword argument.
         """
 
         # TODO(kgriffs): It seems silly to have to do this, simply to provide
         #   the ASGI-specific docstring above. Is there a better way?
 
-        return super().get_param(name, required=required, store=store, default=default)
+        return super().get_param(
+            name,
+            required=required,
+            store=store,
+            default=default,
+            allow_multiple=allow_multiple,
+        )
 
     @property
     def env(self) -> NoReturn:  # type:ignore[override]
-        """The env property is not available in ASGI. Use :attr:`~.store` instead."""
+        """The env property is not available in ASGI. Use :attr:`~.scope` instead."""
         raise AttributeError(
-            'The env property is not available in ASGI. Use :attr:`~.store` instead'
+            'The env property is not available in ASGI. Use req.scope instead.'
         )
 
     def log_error(self, message: str) -> NoReturn:

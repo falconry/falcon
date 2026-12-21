@@ -6,6 +6,7 @@ Community Guide
 
    help
    contributing
+   security
    releases
    packaging
    coc

@@ -81,6 +81,9 @@ class TestOutputCSV:
         assert result.text.startswith(expected_head)
 
 
+@pytest.mark.skipif(
+    sys.version_info < (3, 10), reason='this recipe uses PEP 604 annotations'
+)
 class TestPrettyJSON:
     class QuoteResource:
         def on_get(self, req, resp):
@@ -165,6 +168,9 @@ class TestTextPlainHandler:
         assert response.text == payload
 
 
+@pytest.mark.skipif(
+    sys.version_info < (3, 10), reason='this recipe uses PEP 604 annotations'
+)
 class TestRequestIDContext:
     @pytest.fixture(params=['middleware', 'structlog'])
     def app(self, request, util, register_module):
@@ -214,10 +220,11 @@ class TestRequestIDContext:
 
 
 @pytest.mark.skipif(
-    sys.version_info < (3, 9), reason='this recipe requires Python 3.9+'
+    sys.version_info < (3, 10), reason='this recipe uses PEP 604 annotations'
 )
 class TestMsgspec:
-    @pytest.fixture(scope='class', autouse=True)
+    @pytest.fixture(autouse=True)
+    # TODO(vytas): Make this @classmethod when we drop CPython 3.9 support.
     def msgspec(self):
         return pytest.importorskip(
             'msgspec', reason='this recipe requires msgspec [not found]'
@@ -276,7 +283,7 @@ class TestMsgspec:
         mw_recipe = util.load_module('examples/recipes/msgspec_media_validation.py')
 
         class Metadata(msgspec.Struct):
-            name: str
+            name: str  # type: ignore[annotation-unchecked]
 
         class Resource:
             POST_SCHEMA = Metadata

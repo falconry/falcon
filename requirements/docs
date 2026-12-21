@@ -1,8 +1,9 @@
 doc2dash
 falconry-pygments-theme >= 0.2.0
 myst-parser
-pydata-sphinx-theme
+pydata-sphinx-theme < 0.18.0
 PyYAML
 Sphinx
 sphinx-copybutton
 sphinx_design
+towncrier
