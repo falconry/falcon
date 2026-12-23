@@ -21,6 +21,7 @@ import warnings
 
 from falcon import constants
 from falcon import responders
+from falcon.util import deprecation
 
 if TYPE_CHECKING:
     from falcon._typing import AsgiResponderCallable
@@ -94,8 +95,10 @@ def map_http_methods(
                 )
         else:
             warnings.warn(
-                'No responders (on_get, on_post, etc.) '
-                + f'found for the specified resource: {resource_name}'
+                f'No responders (on_get(), on_post(), etc.) were found for '
+                f'{resource_name}. Adding a resource without any responders '
+                f'is deprecated, and will result in an error in Falcon 5.0.',
+                deprecation.DeprecatedWarning,
             )
 
     return method_map
