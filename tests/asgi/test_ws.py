@@ -1111,7 +1111,7 @@ async def test_ws_simulator_client_require_accepted(conductor):
 
 async def test_ws_simulator_collect_edge_cases(conductor):
     class Resource:
-        async def on_websocket(self, req, ws):
+        async def on_delete(self, req, resp):
             pass
 
     conductor.app.add_route('/', Resource())
