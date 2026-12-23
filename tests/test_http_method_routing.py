@@ -7,6 +7,7 @@ import pytest
 import falcon
 import falcon.constants
 import falcon.testing as testing
+from falcon.util.deprecation import DeprecatedWarning
 
 # RFC 7231, 5789 methods
 HTTP_METHODS = [
@@ -38,6 +39,11 @@ WEBDAV_METHODS = [
     'UPDATE',
     'VERSION-CONTROL',
 ]
+
+
+@pytest.fixture
+def stonewall():
+    return Stonewall()
 
 
 @pytest.fixture
@@ -106,6 +112,10 @@ class ThingsResource:
 
     def on_websocket(self, req, resp, id, sid):
         self.called = True
+
+
+class Stonewall:
+    pass
 
 
 def capture(func):
@@ -240,6 +250,14 @@ class TestHttpMethodRouting:
             client.simulate_request(path='/misc', method=method)
             assert resource_misc.called
             assert resource_misc.req.method == method
+
+    def test_methods_not_allowed_simple(self, client, stonewall):
+        with pytest.warns(DeprecatedWarning, match='without any responders'):
+            client.app.add_route('/stonewall', stonewall)
+
+        for method in ['GET', 'HEAD', 'PUT', 'PATCH']:
+            response = client.simulate_request(path='/stonewall', method=method)
+            assert response.status == falcon.HTTP_405
 
     def test_methods_not_allowed_complex(
         self, client, resource_things, catch_wsgiref_query_warning
