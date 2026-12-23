@@ -1,0 +1,10 @@
+Previously, adding a resource without any responders (such as ``on_get()`` or
+``on_post()``) to a route with a ``suffix`` raised
+``SuffixedMethodNotFoundError`` upon :meth:`~falcon.App.add_route`, whereas the
+same resource added without a suffix was silently accepted, only to respond
+with HTTP 405 to every request.
+
+In order to make the two cases consistent, adding a resource without any
+responders to a non-suffixed route is now deprecated, and emits a
+``DeprecatedWarning``. In Falcon 5.0, this will result in an error, just like
+for suffixed routes.

@@ -7,6 +7,7 @@ import pytest
 import falcon
 import falcon.constants
 import falcon.testing as testing
+from falcon.util.deprecation import DeprecatedWarning
 
 # RFC 7231, 5789 methods
 HTTP_METHODS = [
@@ -63,8 +64,6 @@ def resource_get_with_faulty_put():
 @pytest.fixture
 def client(asgi, util):
     app = util.create_app(asgi)
-
-    app.add_route('/stonewall', Stonewall())
 
     resource_things = ThingsResource()
     app.add_route('/things', resource_things)
@@ -253,7 +252,9 @@ class TestHttpMethodRouting:
             assert resource_misc.req.method == method
 
     def test_methods_not_allowed_simple(self, client, stonewall):
-        client.app.add_route('/stonewall', stonewall)
+        with pytest.warns(DeprecatedWarning, match='without any responders'):
+            client.app.add_route('/stonewall', stonewall)
+
         for method in ['GET', 'HEAD', 'PUT', 'PATCH']:
             response = client.simulate_request(path='/stonewall', method=method)
             assert response.status == falcon.HTTP_405
