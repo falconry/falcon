@@ -1,0 +1,3 @@
+:class:`~falcon.CORSMiddleware` now appends ``Origin`` to the ``Vary`` response
+header when the response depends on the request's origin, so that shared caches
+no longer serve one origin's CORS headers to another.

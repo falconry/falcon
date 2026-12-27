@@ -34,6 +34,14 @@ class CORSMiddleware(UniversalMiddlewareWithProcessResponse[_AReqT, _ARespT]):
 
         This is also valid when using a sink function.
 
+    Note:
+        Unless every origin is allowed and no credentials are, the response
+        depends on the ``Origin`` request header, so the middleware appends
+        ``Origin`` to the ``Vary`` response header.
+
+        .. versionchanged:: 4.5
+           ``Origin`` is now appended to the ``Vary`` header.
+
     Keyword Arguments:
         allow_origins (Union[str, Iterable[str]]): List of origins to allow (case
             sensitive). The string ``'*'`` acts as a wildcard, matching every origin.
@@ -117,6 +125,11 @@ class CORSMiddleware(UniversalMiddlewareWithProcessResponse[_AReqT, _ARespT]):
 
         See also: https://www.w3.org/TR/cors/#resource-processing-model
         """
+
+        # Shared caches must not reuse this response for another origin. This
+        #   also applies when the request has no Origin, or a rejected one.
+        if self.allow_origins != '*' or self.allow_credentials:
+            resp.append_header('Vary', 'Origin')
 
         origin = req.get_header('Origin')
         if origin is None:
