@@ -543,6 +543,33 @@ class TestFalconUtils:
         assert uri.parse_host('falcon.example.com') == ('falcon.example.com', None)
         assert uri.parse_host('falcon.example.com:9876') == ('falcon.example.com', 9876)
         assert uri.parse_host('falcon.example.com:42') == ('falcon.example.com', 42)
+        assert uri.parse_host('example.com:', default_port=443) == (
+            'example.com',
+            443,
+        )
+        assert uri.parse_host('[::1]:', default_port=443) == ('::1', 443)
+        assert uri.parse_host('example.com:') == ('example.com', None)
+        assert uri.parse_host('[::1]:') == ('::1', None)
+
+    @pytest.mark.parametrize(
+        'host',
+        [
+            'example.com:abc',
+            '[::1]:abc',
+            'example.com:80x',
+            'example.com:1_000',
+            'example.com:-1',
+            'example.com:+80',
+            'example.com: 80',
+            'example.com:80 ',
+            'example.com:٨٠',  # Arabic-Indic digits
+            'example.com:８０',  # Fullwidth digits
+            '[::1]:-1',
+        ],
+    )
+    def test_parse_host_invalid_port(self, host):
+        with pytest.raises(ValueError, match='is not a valid port'):
+            uri.parse_host(host)
 
     @pytest.mark.parametrize(
         'v_in,v_out',
