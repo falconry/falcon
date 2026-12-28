@@ -1,0 +1,6 @@
+Fixed ``falcon.uri.parse_host()`` raising a generic ``ValueError`` that did
+not mention the port for a malformed port, and accepting forms that
+``int()`` parses but RFC 3986 does not allow (such as ``1_000``, ``-1``,
+``+80``, surrounding whitespace, and non-ASCII digits). The port must now
+consist of ASCII digits only; an empty port is treated as absent and falls
+back to the default port.
