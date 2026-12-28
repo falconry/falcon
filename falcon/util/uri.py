@@ -469,6 +469,22 @@ def parse_query_string(
     return params
 
 
+def _parse_port(port: str, default_port: int | None) -> int | None:
+    """Convert a port substring to an ``int``, validating it first.
+
+    An empty port is treated as absent (RFC 3986), in which case
+    ``default_port`` is returned. Raises :class:`ValueError` if the
+    port contains anything other than ASCII digits.
+    """
+    if not port:
+        return default_port
+    if not (port.isascii() and port.isdigit()):
+        raise ValueError(
+            f'{port!r} is not a valid port: only ASCII digits are allowed'
+        )
+    return int(port)
+
+
 @overload
 def parse_host(host: str, default_port: int) -> tuple[str, int]: ...
 
@@ -498,8 +514,13 @@ def parse_host(host: str, default_port: int | None = None) -> tuple[str, int | N
     Returns:
         tuple: A parsed (*host*, *port*) tuple from the given
         host string, with the port converted to an ``int``.
-        If the host string does not specify a port, `default_port` is
-        used instead.
+        If the host string does not specify a port, or specifies an
+        empty port (e.g. ``example.com:``), `default_port` is used
+        instead.
+
+    Raises:
+        ValueError: The port contains characters other than ASCII
+            digits.
 
     """
 
@@ -514,7 +535,7 @@ def parse_host(host: str, default_port: int | None = None) -> tuple[str, int | N
         # IPv6 address with a port
         pos = host.rfind(']:')
         if pos != -1:
-            return (host[1:pos], int(host[pos + 2 :]))
+            return (host[1:pos], _parse_port(host[pos + 2 :], default_port))
         else:
             return (host[1:-1], default_port)
 
@@ -527,7 +548,7 @@ def parse_host(host: str, default_port: int | None = None) -> tuple[str, int | N
     # only a single colon, so we should have an IPv4 address
     # or a domain name plus a port
     name, _, port = host.partition(':')
-    return (name, int(port))
+    return (name, _parse_port(port, default_port))
 
 
 def unquote_string(quoted: str) -> str:
