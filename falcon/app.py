@@ -1498,9 +1498,9 @@ class App(Generic[_ReqT, _RespT]):
 
     def _update_sink_and_static_routes(self) -> None:
         if self._sink_before_static_route:
-            self._sink_and_static_routes = tuple(self._sinks + self._static_routes)  # type: ignore[operator]
+            self._sink_and_static_routes = tuple(self._sinks + self._static_routes)
         else:
-            self._sink_and_static_routes = tuple(self._static_routes + self._sinks)  # type: ignore[operator]
+            self._sink_and_static_routes = tuple(self._static_routes + self._sinks)
 
 
 # TODO(myusko): This class is a compatibility alias, and should be removed
