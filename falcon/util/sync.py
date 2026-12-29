@@ -150,8 +150,8 @@ def wrap_sync_to_async(
 
 
 async def sync_to_async(
-    func: Callable[..., Any], *args: Any, **kwargs: Any
-) -> Callable[..., Awaitable[Any]]:
+    func: Callable[..., Result], *args: Any, **kwargs: Any
+) -> Result:
     """Schedule a synchronous callable on the default executor and await the result.
 
     This helper makes it easier to call functions that can not be
@@ -185,8 +185,7 @@ async def sync_to_async(
         **kwargs: All keyword arguments are passed through to the callable.
 
     Returns:
-        function: An awaitable coroutine function that wraps the
-        synchronous callable.
+        The value returned by the synchronous callable.
     """
 
     return await asyncio.get_running_loop().run_in_executor(
