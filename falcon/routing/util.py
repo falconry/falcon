@@ -17,9 +17,11 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+import warnings
 
 from falcon import constants
 from falcon import responders
+from falcon.util import deprecation
 
 if TYPE_CHECKING:
     from falcon._typing import AsgiResponderCallable
@@ -82,11 +84,22 @@ def map_http_methods(
         resource, f'on_request_{suffix}'
     )
 
-    # If suffix is specified and doesn't map to any methods, raise an error
-    if suffix and not method_map and not has_default_responder:
-        raise SuffixedMethodNotFoundError(
-            'No responders found for the specified suffix'
-        )
+    # If doesn't map to any methods, raise an error
+    if not method_map:
+        resource_name = resource.__class__.__name__
+        if suffix:
+            if not has_default_responder:
+                raise SuffixedMethodNotFoundError(
+                    f'No responders found for the specified resource: '
+                    f'{resource_name} and suffix: {suffix}'
+                )
+        else:
+            warnings.warn(
+                f'No responders (on_get(), on_post(), etc.) were found for '
+                f'{resource_name}. Adding a resource without any responders '
+                f'is deprecated, and will result in an error in Falcon 5.0.',
+                deprecation.DeprecatedWarning,
+            )
 
     return method_map
 
