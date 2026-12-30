@@ -320,6 +320,42 @@ class TestCustomCorsMiddleware:
         h = dict(res.headers.lower_items()).keys()
         assert 'Access-Control-Allow-Credentials'.lower() not in h
 
+    @pytest.mark.parametrize(
+        'kwargs',
+        (
+            {'allow_origins': 'test'},
+            {'allow_origins': ['test', 'other']},
+            {'allow_credentials': '*'},
+            {'allow_credentials': 'test'},
+        ),
+    )
+    @pytest.mark.parametrize('origin', (None, 'test', 'rejected'))
+    def test_vary_origin(self, make_cors_client, kwargs, origin):
+        client = make_cors_client(falcon.CORSMiddleware(**kwargs))
+        client.app.add_route('/', CORSHeaderResource())
+
+        res = client.simulate_get(headers={'Origin': origin} if origin else {})
+        assert res.headers['Vary'] == 'Origin'
+
+    @pytest.mark.parametrize('origin', (None, 'test'))
+    def test_no_vary_origin_for_wildcard(self, make_cors_client, origin):
+        client = make_cors_client(falcon.CORSMiddleware())
+        client.app.add_route('/', CORSHeaderResource())
+
+        res = client.simulate_get(headers={'Origin': origin} if origin else {})
+        assert 'Vary' not in res.headers
+
+    def test_vary_origin_keeps_existing_value(self, make_cors_client):
+        class VaryResource:
+            def on_get(self, req, resp):
+                resp.set_header('Vary', 'Accept-Encoding')
+
+        client = make_cors_client(falcon.CORSMiddleware(allow_origins='test'))
+        client.app.add_route('/', VaryResource())
+
+        res = client.simulate_get(headers={'Origin': 'test'})
+        assert res.headers['Vary'] == 'Accept-Encoding, Origin'
+
     def test_enabled_cors_private_network_headers(self, make_cors_client):
         client = make_cors_client(falcon.CORSMiddleware(allow_private_network=True))
 
