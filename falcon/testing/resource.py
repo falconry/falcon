@@ -112,7 +112,7 @@ def set_resp_defaults(
 ) -> None:
     """Before hook for setting default response properties.
 
-    This hook simply sets the the response body, status,
+    This hook simply sets the response body, status,
     and headers to the `_default_status`,
     `_default_body`, and `_default_headers` attributes
     that are assumed to be defined on the resource
