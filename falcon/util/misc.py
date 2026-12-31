@@ -463,7 +463,7 @@ def http_status_to_code(status: http.HTTPStatus | int | bytes | str) -> int:
     if isinstance(status, http.HTTPStatus):
         return status.value
 
-    if isinstance(status, int):
+    if isinstance(status, int) and not isinstance(status, bool):
         return status
 
     if isinstance(status, bytes):
