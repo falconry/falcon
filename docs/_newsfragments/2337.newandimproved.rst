@@ -1,0 +1,4 @@
+Static routes now answer ``HEAD`` requests from the file's metadata, without
+opening the file. Methods other than ``GET``, ``HEAD`` and ``OPTIONS`` are now
+rejected with ``405 Method Not Allowed``, and ``OPTIONS`` advertises both
+``GET`` and ``HEAD``.

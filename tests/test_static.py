@@ -641,7 +641,31 @@ def test_options_request(client, patch_open):
     assert resp.status_code == 200
     assert resp.text == ''
     assert int(resp.headers['Content-Length']) == 0
-    assert resp.headers['Access-Control-Allow-Methods'] == 'GET'
+    assert resp.headers['Access-Control-Allow-Methods'] == 'GET, HEAD'
+
+
+def test_options_request_allow_header(client, patch_open):
+    patch_open()
+
+    client.app.add_static_route('/static', '/var/www/statics')
+
+    resp = client.simulate_options(path='/static/foo/bar.txt')
+
+    assert resp.status_code == 200
+    assert resp.text == ''
+    assert int(resp.headers['Content-Length']) == 0
+    assert resp.headers['Allow'] == 'GET, HEAD'
+
+
+@pytest.mark.parametrize('method', ['POST', 'PUT', 'PATCH', 'DELETE'])
+def test_unsupported_methods(client, patch_open, method):
+    patch_open()
+    client.app.add_static_route('/static', '/var/www/statics')
+
+    resp = client.simulate_request(method=method, path='/static/foo/bar.txt')
+
+    assert resp.status_code == 405
+    assert resp.headers['Allow'] == 'GET, HEAD'
 
 
 def test_last_modified(client, patch_open):
@@ -764,3 +788,91 @@ def test_if_none_match_precedence(client, patch_open):
     )
     assert resp2.status == falcon.HTTP_304
     assert resp2.text == ''
+
+
+def test_head_does_not_open_file(client, tmp_path, monkeypatch):
+    (tmp_path / 'bar.txt').write_bytes(b'hello world')
+
+    def fail(*args, **kwargs):
+        raise AssertionError('HEAD must not open the file')
+
+    monkeypatch.setattr('falcon.routing.static._open_file', fail)
+    client.app.add_static_route('/static', str(tmp_path))
+
+    resp = client.simulate_request(method='HEAD', path='/static/bar.txt')
+
+    assert resp.status_code == 200
+    assert resp.headers['Content-Length'] == '11'
+    assert resp.text == ''
+
+
+@pytest.mark.parametrize('range_header', [None, 'bytes=1-3', 'bytes=-3'])
+def test_head_matches_get(client, tmp_path, range_header):
+    (tmp_path / 'bar.txt').write_bytes(b'0123456789abcdef')
+    client.app.add_static_route('/static', str(tmp_path))
+    headers = {'Range': range_header} if range_header else None
+
+    get = client.simulate_request(path='/static/bar.txt', headers=headers)
+    head = client.simulate_request(
+        method='HEAD', path='/static/bar.txt', headers=headers
+    )
+
+    assert head.status == get.status
+    assert dict(head.headers) == dict(get.headers)
+    assert head.text == ''
+
+
+def test_head_directory_is_not_found(client, tmp_path):
+    (tmp_path / 'sub').mkdir()
+    client.app.add_static_route('/static', str(tmp_path))
+
+    resp = client.simulate_request(method='HEAD', path='/static/sub')
+
+    assert resp.status_code == 404
+
+
+def test_head_missing_file_is_not_found(client, tmp_path):
+    client.app.add_static_route('/static', str(tmp_path))
+
+    resp = client.simulate_request(method='HEAD', path='/static/nope.txt')
+
+    assert resp.status_code == 404
+
+
+def test_head_not_modified(client, tmp_path):
+    (tmp_path / 'bar.txt').write_bytes(b'hello world')
+    client.app.add_static_route('/static', str(tmp_path))
+
+    etag = client.simulate_request(method='HEAD', path='/static/bar.txt').headers[
+        'ETag'
+    ]
+    resp = client.simulate_request(
+        method='HEAD', path='/static/bar.txt', headers={'If-None-Match': etag}
+    )
+
+    assert resp.status_code == 304
+
+
+def test_head_fallback_filename(client, tmp_path):
+    (tmp_path / 'index.html').write_bytes(b'<html></html>')
+    client.app.add_static_route(
+        '/static', str(tmp_path), fallback_filename='index.html'
+    )
+
+    resp = client.simulate_request(method='HEAD', path='/static/missing.txt')
+
+    assert resp.status_code == 200
+    assert resp.headers['Content-Length'] == '13'
+    assert resp.headers['Content-Type'] == 'text/html'
+
+
+def test_head_range_not_satisfiable(client, tmp_path):
+    (tmp_path / 'bar.txt').write_bytes(b'0123456789abcdef')
+    client.app.add_static_route('/static', str(tmp_path))
+
+    resp = client.simulate_request(
+        method='HEAD', path='/static/bar.txt', headers={'Range': 'bytes=100-'}
+    )
+
+    assert resp.status_code == 416
+    assert resp.headers['Content-Range'] == 'bytes */16'
