@@ -195,7 +195,9 @@ cdef _cy_parse_query_string(unsigned char* data, Py_ssize_t length,
         if current == b'&':
             # TODO(vytas): DRY this with the "if length > start" block below.
             #   Keep them in sync until they are improved to share code.
-            if pos > start:
+            # NOTE(biplabku): A field that is just '=' has neither a name nor a
+            #   value. The Python version always skips it, even if keep_blank.
+            if pos > start and not (partition == start and pos == start + 1):
                 if partition >= 0:
                     key = _cy_decode(data, start, partition, encoded_start_key, True)
                     if csv and encoded_start_val >= 0:
@@ -247,7 +249,7 @@ cdef _cy_parse_query_string(unsigned char* data, Py_ssize_t length,
     #   does not need to compute the endoded_start_* values) as the above
     #   "if pos > start" (see also the DRY TODO note earlier in this function).
     #   Keep them in sync until they are improved to share code.
-    if length > start:
+    if length > start and not (partition == start and length == start + 1):
         if partition >= 0:
             key = _cy_decode(data, start, partition, encoded_start_key, True)
             if csv and encoded_start_val >= 0:
