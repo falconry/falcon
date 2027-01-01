@@ -211,7 +211,7 @@ cdef _cy_parse_query_string(unsigned char* data, Py_ssize_t length,
                     key = _cy_decode(data, start, pos, encoded_start_key, True)
                     value = EMPTY_STRING
 
-                if value is not EMPTY_STRING or keep_blank:
+                if value is not EMPTY_STRING or (keep_blank and partition != start):
                     old_value = result.get(key)
 
                     if old_value is None:
@@ -259,7 +259,7 @@ cdef _cy_parse_query_string(unsigned char* data, Py_ssize_t length,
             key = _cy_decode(data, start, length, encoded_start_key, True)
             value = EMPTY_STRING
 
-        if value is not EMPTY_STRING or keep_blank:
+        if value is not EMPTY_STRING or (keep_blank and partition != start):
             old_value = result.get(key)
 
             if old_value is None:

@@ -1,0 +1,4 @@
+Fixed the Cythonized :func:`falcon.uri.parse_query_string` returning an
+extraneous empty key for fields like ``=`` or ``=&a=1`` when
+``keep_blank=True``. Such fields are now omitted, matching the pure-Python
+implementation.

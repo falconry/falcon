@@ -479,6 +479,9 @@ class TestFalconUtils:
             ('flag1&&&&&flag2&&&', False, {}),
             ('malformed=%FG%1%Hi%%%a', False, {'malformed': '%FG%1%Hi%%%a'}),
             ('=', False, {}),
+            ('=', True, {}),
+            ('=&a=1', True, {'a': '1'}),
+            ('==&a=1', True, {'': '=', 'a': '1'}),
             ('==', False, {'': '='}),
             (
                 '%==+==&&&&&&&&&%%==+=&&&&&&%0g%=%=',
