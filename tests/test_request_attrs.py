@@ -48,6 +48,20 @@ def test_missing_qs():
     Request(env)
 
 
+def test_asgi_header_name_cache_limit(monkeypatch):
+    cache = {}
+    monkeypatch.setattr(
+        falcon.asgi.Request.get_header, '__defaults__', (False, None, cache)
+    )
+    names = [f'X-Test-{index}' for index in range(86)]
+    req = testing.create_asgi_req(headers={name: name for name in names})
+
+    for name in names:
+        assert req.get_header(name) == name
+
+    assert list(cache) == names[:85]
+
+
 def test_app_missing():
     env = testing.create_environ()
     del env['SCRIPT_NAME']

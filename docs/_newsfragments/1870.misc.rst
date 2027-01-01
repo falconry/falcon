@@ -1,0 +1,2 @@
+Increased the ASGI request header name cache capacity from 64 to 85 entries
+within the same dictionary table size on CPython.
