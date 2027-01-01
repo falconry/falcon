@@ -1,6 +1,11 @@
+import pathlib
+import textwrap
+
 import pytest
 
 import falcon.testing as testing
+
+_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture(scope='session')
@@ -73,3 +78,25 @@ def test_things_advanced(asgi, util, httpx, requests):
         body='',
     )
     assert resp4.status_code == 400
+
+
+def _readme_code_block(first_line):
+    lines = (_ROOT / 'README.rst').read_text(encoding='utf-8').splitlines()
+    start = lines.index(f'    {first_line}')
+
+    block = []
+    for line in lines[start:]:
+        if line and not line.startswith('    '):
+            break
+        block.append(line)
+
+    return textwrap.dedent('\n'.join(block)).strip()
+
+
+@pytest.mark.parametrize(
+    'name', ['things', 'things_asgi', 'things_advanced', 'things_advanced_asgi']
+)
+def test_readme_matches_example(name):
+    example = (_ROOT / 'examples' / f'{name}.py').read_text(encoding='utf-8')
+
+    assert _readme_code_block(f'# examples/{name}.py') == example.strip()
